@@ -87,6 +87,20 @@ async function saveTelegramHistory(key: string, messages: Array<{ role: "user" |
   }
 }
 
+async function clearTelegramHistory(key: string) {
+  telegramHistory.delete(key);
+  if (database && await databaseReady) {
+    try {
+      await database.query(
+        "DELETE FROM deepai_conversations WHERE channel = $1 AND conversation_id = $2",
+        ["telegram", key]
+      );
+    } catch (error) {
+      console.error("Could not clear persisted Telegram history:", error);
+    }
+  }
+}
+
 app.get("/api/health", async (_req, res) => {
   res.json({
     ok: true,
@@ -180,7 +194,6 @@ const telegramToken = process.env.TELEGRAM_BOT_TOKEN;
 const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
 if (telegramToken) {
   const bot = new Bot(telegramToken);
-  const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string }>>();
   bot.on("message:text", async (ctx) => {
     const text = ctx.message.text.trim();
     const historyKey = String(ctx.chat.id) + ":" + String(ctx.from?.id ?? ctx.chat.id);
@@ -189,7 +202,7 @@ if (telegramToken) {
       return;
     }
     if (text.startsWith("/reset")) {
-      telegramHistory.delete(historyKey);
+      await clearTelegramHistory(historyKey);
       await ctx.reply("История диалога очищена. Начнём заново!");
       return;
     }
