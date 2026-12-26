@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hashPassword, verifyPassword, normalizeEmail, isValidEmail, verifyAdminUnlockCode, createOpaqueSessionToken, hashSessionToken } from "./account-security.js";
+import { hashPassword, verifyPassword, normalizeEmail, isValidEmail, verifyAdminUnlockCode, createOpaqueSessionToken, hashSessionToken, createAdminSessionToken, verifyAdminSessionToken } from "./account-security.js";
 
 test("password hashes are salted and verify only the original password", async () => {
   const first = await hashPassword("correct horse battery");
@@ -41,4 +41,15 @@ test("opaque session tokens are random and stored as one-way digests", () => {
   assert.notEqual(hashSessionToken(first), first);
   assert.equal(hashSessionToken(first), hashSessionToken(first));
   assert.notEqual(hashSessionToken(first), hashSessionToken(second));
+});
+
+test("administrator sessions are signed, short-lived, and reject tampering", () => {
+  const now = 1_800_000_000_000;
+  const secret = "a-production-session-secret-long-enough";
+  const token = createAdminSessionToken(secret, now);
+  assert.equal(verifyAdminSessionToken(token, secret, now), true);
+  assert.equal(verifyAdminSessionToken(token, secret, now + 30 * 60_000 + 1), false);
+  assert.equal(verifyAdminSessionToken(token, "different-session-secret-long-enough", now), false);
+  assert.equal(verifyAdminSessionToken(token + "x", secret, now), false);
+  assert.equal(verifyAdminSessionToken(token + ".extra", secret, now), false);
 });
