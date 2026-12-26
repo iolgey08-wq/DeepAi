@@ -79,7 +79,7 @@ Capacitor настроен. После завершения и проверки 
 
 ## CI
 
-GitHub Actions выполняет проверку типов и production-сборку. При необходимости проверку можно запустить вручную: GitHub → Actions → CI → Run workflow.
+GitHub Actions запускает unit-тесты ядра ассистента, проверку TypeScript и production-сборку. При необходимости проверку можно запустить вручную: GitHub → Actions → CI → Run workflow.
 
 ## Ядро ассистента DeepAi
 
