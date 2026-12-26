@@ -26,7 +26,7 @@ function isImportMessage(value: unknown): value is Message {
   if (candidate.files !== undefined && (!Array.isArray(candidate.files) || candidate.files.length > 2 || candidate.files.some((item) => {
     if (!item || typeof item !== "object") return true;
     const file = item as Record<string, unknown>;
-    return typeof file.filename !== "string" || file.filename.length > 120 || !/^[\p{L}\p{N} _().-]+\.(?:pdf|txt)$/iu.test(file.filename) || typeof file.data !== "string" || file.data.length > 5_600_000 || !/^data:(?:application\/pdf|text\/(?:plain|markdown|csv)|application\/json);base64,/.test(file.data);
+    return typeof file.filename !== "string" || file.filename.length > 120 || !/^[\p{L}\p{N} _().-]+\.(?:pdf|txt)$/iu.test(file.filename) || typeof file.data !== "string" || file.data.length > 5_600_000 || !/^data:(?:application\/pdf|text\/plain);base64,/.test(file.data);
   }))) return false;
   return true;
 }
