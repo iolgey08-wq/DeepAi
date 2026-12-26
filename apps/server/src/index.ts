@@ -146,7 +146,7 @@ function limitConcurrentGenerations(req: express.Request, res: express.Response,
 }
 app.use(["/api/chat", "/api/chat/stream"], limitConcurrentGenerations);
 
-function inputWithinLimit(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>) {
+function inputWithinLimit(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number } }>) {
   return estimateInputTokens(messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT)) <= limits.inputTokens;
 }
 
@@ -157,8 +157,12 @@ const messageSchema = z.object({
   files: z.array(z.object({
     filename: z.string().min(1).max(120).regex(/^[A-Za-z0-9 _().-]+\.(?:pdf|txt|md|csv|json)$/i),
     data: z.string().max(5_600_000).refine((value) => /^data:(?:application\/pdf|text\/plain|text\/markdown|text\/csv|application\/json);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 4 * 1024 * 1024)
-  })).max(2).optional()
-}).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length), "Message must contain text, an image, or a file").refine((message) => !(message.images?.length || message.files?.length) || message.role === "user", "Attachments are only supported on user messages");
+  })).max(2).optional(),
+  audio: z.object({
+    data: z.string().max(22_400_000).refine((value) => /^data:audio\/(?:mpeg|mp4|wav|webm|ogg|pcm);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 16 * 1024 * 1024),
+    sampleRate: z.number().int().min(8000).max(48000).optional()
+  }).refine((audio) => audio.data.startsWith("data:audio/pcm;") ? Boolean(audio.sampleRate) : audio.sampleRate === undefined).optional()
+}).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length) || Boolean(message.audio), "Message must contain text or an attachment").refine((message) => !(message.images?.length || message.files?.length || message.audio) || message.role === "user", "Attachments are only supported on user messages");
 const chatSchema = z.object({
   messages: z.array(messageSchema).min(1).max(60)
 });
@@ -171,7 +175,7 @@ const database = process.env.DATABASE_URL
       ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined
     })
   : null;
-const webHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>>();
+const webHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number } }>>();
 function webOwnerKey(req: express.Request) {
   const token = getSessionToken(req);
   if (token) return createHash("sha256").update(token).digest("hex").slice(0, 24);
@@ -247,7 +251,7 @@ app.delete("/api/conversations/:id", requireAccess, async (req, res) => {
   res.json({ ok: true });
 });
 
-const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>>();
+const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number } }>>();
 type TelegramQuota = { day: string; daily: number; minuteStartedAt: number; minute: number; active: number; inputTokens: number; outputTokens: number };
 const telegramQuotas = new Map<string, TelegramQuota>();
 function getTelegramQuota(key: string) {
@@ -297,7 +301,7 @@ async function loadTelegramHistory(key: string) {
   return telegramHistory.get(key) ?? [];
 }
 
-async function saveTelegramHistory(key: string, messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>) {
+async function saveTelegramHistory(key: string, messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number } }>) {
   telegramHistory.set(key, messages);
   if (telegramHistory.size > 2000) {
     const oldestKey = telegramHistory.keys().next().value;
@@ -364,7 +368,8 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
     streaming: true,
     attachments: {
       images: { enabled: true, mimeTypes: ["image/png", "image/jpeg", "image/webp"], maxPerMessage: 4, maxBytesEach: 4 * 1024 * 1024 },
-      files: { enabled: true, mimeTypes: ["application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"], extensions: ["pdf", "txt", "md", "csv", "json"], maxPerMessage: 2, maxBytesEach: 4 * 1024 * 1024 }
+      files: { enabled: true, mimeTypes: ["application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"], extensions: ["pdf", "txt", "md", "csv", "json"], maxPerMessage: 2, maxBytesEach: 4 * 1024 * 1024 },
+      audio: { enabled: true, mimeTypes: ["audio/mpeg", "audio/mp4", "audio/wav", "audio/webm", "audio/ogg", "audio/pcm"], maxPerMessage: 1, maxBytesEach: 16 * 1024 * 1024, maxDurationMinutes: 20 }
     },
     tools: {
       webSearch: process.env.DEEPAI_ENABLE_WEB_SEARCH === "true",
@@ -374,7 +379,7 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
   });
 });
 
-async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>, maxOutputTokens = limits.outputTokens) {
+async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number } }>, maxOutputTokens = limits.outputTokens) {
   if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
   const response = await openai.responses.create({
