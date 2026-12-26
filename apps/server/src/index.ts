@@ -17,7 +17,7 @@ import { ConcurrencyGate } from "./concurrency-gate.js";
 import { createOwnerToken, createSessionToken, verifyOwnerToken, verifySessionToken } from "./session-security.js";
 
 import { createAccountSessionToken, createAdminSessionToken, hashPassword, isValidEmail, normalizeEmail, verifyAccountSessionToken, getAccountSessionVersion, verifyAdminSessionToken, verifyAdminUnlockCode, verifyPassword } from "./account-security.js";
-import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
+import { chatSchema, conversationMessagesSchema, imageGenerationSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
 const app = express();
 app.set("trust proxy", 1);
