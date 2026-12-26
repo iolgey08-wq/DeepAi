@@ -486,12 +486,14 @@ function webOwnerKey(req: express.Request, res: express.Response) {
 function webConversationKey(req: express.Request, id: string, res: express.Response) {
   return `${webOwnerKey(req, res)}:${id}`;
 }
-const preferenceSchema = z.object({ theme: z.enum(["dark", "light"]) });
+const preferenceSchema = z.object({ theme: z.enum(["dark", "light"]), model: z.string().min(1).max(160).optional() });
 app.get("/api/preferences", async (req, res) => {
-  if (!database || !await databaseReady) return res.json({ theme: "dark", persistent: false });
+  if (!database || !await databaseReady) return res.json({ theme: "dark", model, persistent: false });
   try {
-    const result = await database.query("SELECT theme FROM deepai_preferences WHERE owner_key = $1 LIMIT 1", [webOwnerKey(req, res)]);
-    return res.json({ theme: result.rows[0]?.theme === "light" ? "light" : "dark", persistent: true });
+    const result = await database.query("SELECT theme, model_id FROM deepai_preferences WHERE owner_key = $1 LIMIT 1", [webOwnerKey(req, res)]);
+    const storedModel = typeof result.rows[0]?.model_id === "string" ? result.rows[0].model_id : undefined;
+    const preferredModel = storedModel && modelRegistry.models.some((item) => item.id === storedModel) ? storedModel : model;
+    return res.json({ theme: result.rows[0]?.theme === "light" ? "light" : "dark", model: preferredModel, persistent: true });
   } catch (error) {
     logRequestError("preferences.load", error, res.locals.requestId);
     return res.status(503).json({ error: "Не удалось загрузить настройки" });
@@ -501,10 +503,11 @@ app.put("/api/preferences", conversationWriteLimiter, express.json({ limit: "8kb
   if (!database || !await databaseReady) return res.status(503).json({ error: "Для синхронизации настроек требуется PostgreSQL" });
   const parsed = preferenceSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректные настройки" });
+  if (parsed.data.model && !modelRegistry.models.some((item) => item.id === parsed.data.model)) return res.status(400).json({ error: "Выбранная модель не включена в конфигурацию сервера" });
   try {
     await database.query(
-      "INSERT INTO deepai_preferences (owner_key, theme) VALUES ($1, $2) ON CONFLICT (owner_key) DO UPDATE SET theme = EXCLUDED.theme, updated_at = NOW()",
-      [webOwnerKey(req, res), parsed.data.theme]
+      "INSERT INTO deepai_preferences (owner_key, theme, model_id) VALUES ($1, $2, $3) ON CONFLICT (owner_key) DO UPDATE SET theme = EXCLUDED.theme, model_id = COALESCE(EXCLUDED.model_id, deepai_preferences.model_id), updated_at = NOW()",
+      [webOwnerKey(req, res), parsed.data.theme, parsed.data.model ?? null]
     );
     return res.json({ ok: true, persistent: true });
   } catch (error) {
@@ -665,7 +668,8 @@ const databaseReady = database
       await database!.query("CREATE INDEX IF NOT EXISTS deepai_users_created_at_idx ON deepai_users (created_at DESC)");
       await database!.query("CREATE TABLE IF NOT EXISTS deepai_projects (owner_key TEXT NOT NULL, project_id UUID NOT NULL, name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (owner_key, project_id))");
       await database!.query("CREATE INDEX IF NOT EXISTS deepai_projects_owner_created_idx ON deepai_projects (owner_key, created_at DESC)");
-      await database!.query("CREATE TABLE IF NOT EXISTS deepai_preferences (owner_key TEXT PRIMARY KEY, theme TEXT NOT NULL DEFAULT 'dark' CHECK (theme IN ('dark', 'light')), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+      await database!.query("CREATE TABLE IF NOT EXISTS deepai_preferences (owner_key TEXT PRIMARY KEY, theme TEXT NOT NULL DEFAULT 'dark' CHECK (theme IN ('dark', 'light')), model_id TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+      await database!.query("ALTER TABLE deepai_preferences ADD COLUMN IF NOT EXISTS model_id TEXT");
       return true;
     }).catch((error) => {
       logRequestError("database.initialize", error, "system");
