@@ -3,7 +3,7 @@ services:
     name: deepai
     runtime: node
     plan: free
-    buildCommand: corepack enable && pnpm install --frozen-lockfile=false && pnpm build
+    buildCommand: corepack enable && pnpm install --frozen-lockfile=false --prod=false && pnpm build
     startCommand: pnpm start
     healthCheckPath: /api/health
     envVars:
