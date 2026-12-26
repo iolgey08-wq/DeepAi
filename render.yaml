@@ -19,6 +19,12 @@ services:
         sync: false
       - key: OPENAI_MODEL
         value: gpt-6.3-astra
+      - key: DEEPAI_ENABLE_WEB_SEARCH
+        value: "false"
+      - key: DEEPAI_ENABLE_CODE_INTERPRETER
+        value: "false"
+      - key: DEEPAI_ENABLE_VIDEO_UNDERSTANDING
+        value: "false"
       - key: TELEGRAM_BOT_TOKEN
         sync: false
       - key: TELEGRAM_WEBHOOK_SECRET
