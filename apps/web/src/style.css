@@ -382,3 +382,12 @@ button:disabled{cursor:not-allowed}
 .theme-light .message.search-match .bubble{border-left-color:#aaa}
 .theme-light .message.search-active .bubble{background:#fff;border-left-color:#171717;box-shadow:0 0 0 1px #bbb}
 @media(max-width:700px){.conversation-search-bar{gap:6px;padding:8px 10px}.conversation-search-bar input{width:auto;flex:1}.conversation-search-count{min-width:28px}}
+
+.composer-wrap{position:relative}
+.drop-overlay{position:absolute;z-index:8;inset:7px 12px 9px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border:1px dashed #aaa;border-radius:16px;background:#080808ed;color:#f5f5f5;text-align:center;pointer-events:none;backdrop-filter:blur(8px)}
+.drop-overlay strong{font-size:14px}
+.drop-overlay span{color:#999;font-size:10px}
+.composer-wrap.dragging-files .composer{border-color:#eee}
+.theme-light .drop-overlay{border-color:#555;background:#fffffff0;color:#171717}
+.theme-light .drop-overlay span{color:#666}
+@media(max-width:700px){.drop-overlay{inset:5px 7px;border-radius:13px}.drop-overlay strong{font-size:12px}.drop-overlay span{max-width:90%;font-size:9px}}
