@@ -62,7 +62,7 @@ function logRequestError(scope: string, error: unknown, requestId: string) {
     requestId,
     errorName: candidate.name.slice(0, 80),
     message: candidate.message.slice(0, 500),
-    ...(Number.isInteger(status) && status > 0 ? { status } : {})
+    ...(typeof status === "number" && Number.isInteger(status) && status > 0 ? { status } : {})
   }));
 }
 const limits = {
