@@ -12,7 +12,7 @@ DeepAi — ИИ-ассистент для Web, Android и Telegram на базе
 
 ## Быстрый старт
 
-Требуется Node.js 20+ и pnpm 10.
+Требуется Node.js 22+ и pnpm 10.
 
 ```bash
 corepack enable
