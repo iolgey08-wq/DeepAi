@@ -758,7 +758,7 @@ if (telegramToken) {
         `Входные токены: ${quota.inputTokens.toLocaleString("ru-RU")} (осталось примерно ${remainingInput.toLocaleString("ru-RU")})`,
         `Выходные токены: ${quota.outputTokens.toLocaleString("ru-RU")} (осталось ${remainingOutput.toLocaleString("ru-RU")})`,
         `Одновременные генерации в диалоге: ${quota.active}/${limits.concurrent}`
-      ].join("\\n"));
+      ].join("\n"));
       return;
     }
     if (text.startsWith("/reset")) {
