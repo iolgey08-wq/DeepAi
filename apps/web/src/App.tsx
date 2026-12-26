@@ -90,6 +90,11 @@ export default function App() {
   const [authError, setAuthError] = useState("");
   const [usage, setUsage] = useState<UsageStats | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [accountEmail, setAccountEmail] = useState("");
+  const [currentAccountPassword, setCurrentAccountPassword] = useState("");
+  const [newAccountPassword, setNewAccountPassword] = useState("");
+  const [accountMessage, setAccountMessage] = useState("");
+  const [accountBusy, setAccountBusy] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">(() => localStorage.getItem("deepai-theme") === "light" ? "light" : "dark");
   const [adminDialogOpen, setAdminDialogOpen] = useState(false);
   const [adminCode, setAdminCode] = useState("");
@@ -116,6 +121,17 @@ export default function App() {
       .catch(() => setAuthRequired(false))
       .finally(() => setAuthChecking(false));
   }, []);
+  useEffect(() => {
+    if (!accountMode || !authenticated) return;
+    let cancelled = false;
+    fetch("/api/auth/me").then(async (response) => {
+      if (!response.ok) throw new Error("Не удалось загрузить аккаунт");
+      return response.json() as Promise<{ email?: string }>;
+    }).then((data) => { if (!cancelled) setAccountEmail(data.email ?? ""); })
+      .catch(() => { if (!cancelled) setAccountEmail(""); });
+    return () => { cancelled = true; };
+  }, [accountMode, authenticated]);
+
   useEffect(() => {
     fetch("/api/health").then(async (r) => {
       if (!r.ok) return setStatus("offline");
@@ -607,6 +623,28 @@ export default function App() {
     setAuthenticated(false);
   }
 
+  async function changeAccountPassword(event: FormEvent) {
+    event.preventDefault();
+    setAccountBusy(true);
+    setAccountMessage("");
+    try {
+      const response = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword: currentAccountPassword, newPassword: newAccountPassword })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Не удалось изменить пароль");
+      setCurrentAccountPassword("");
+      setNewAccountPassword("");
+      setAccountMessage("Пароль успешно изменён.");
+    } catch (error) {
+      setAccountMessage(error instanceof Error ? error.message : "Ошибка изменения пароля");
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
   async function copyMessage(content: string) {
     try {
       await navigator.clipboard.writeText(content);
@@ -681,7 +719,8 @@ export default function App() {
         <div className="admin-dialog-head"><div><div className="admin-kicker">ПЕРСОНАЛИЗАЦИЯ</div><h2 id="settings-title">Настройки DeepAi</h2></div><button className="admin-close" onClick={() => setSettingsOpen(false)} aria-label="Закрыть">×</button></div>
         <div className="settings-section"><h3>Внешний вид</h3><p>Обе темы сохраняют монохромный стиль DeepAi.</p><div className="settings-choice"><button type="button" className={theme === "dark" ? "selected" : ""} onClick={() => setTheme("dark")}>Тёмная тема</button><button type="button" className={theme === "light" ? "selected" : ""} onClick={() => setTheme("light")}>Светлая тема</button></div></div>
         <div className="settings-section"><h3>Данные и приватность</h3><p>Экспортируйте резервную копию диалогов, проектов, закреплений и темы в JSON или восстановите её на этом устройстве.</p><button className="settings-action" type="button" onClick={exportData}>Экспортировать мои данные</button><input ref={importInputRef} className="file-input" type="file" accept="application/json,.json" onChange={(event) => { void importData(event.target.files?.[0]); }} /><button className="settings-action" type="button" onClick={() => importInputRef.current?.click()}>Импортировать резервную копию JSON</button><p className="settings-warning">Импорт объединяет данные по ID и может заменить совпадающие диалоги или проекты. Очистка удаляет локальную копию истории и проектов на этом устройстве. Серверные данные аккаунта не удаляются.</p><button className="settings-danger" type="button" onClick={clearLocalHistory}>Очистить локальные данные</button></div>
-        <div className="settings-section"><h3>Аккаунт и модель</h3><p>Модель сейчас задаётся серверной конфигурацией. Переключение появится после подключения и проверки дополнительных моделей.</p><div className="settings-readonly">Текущая модель: GPT-6.3 Astra</div></div>
+        <div className="settings-section"><h3>Аккаунт</h3>{accountMode ? <><div className="settings-readonly">Электронная почта: {accountEmail || "Загрузка…"}</div><form className="account-password-form" onSubmit={changeAccountPassword}><label htmlFor="account-current-password">Текущий пароль</label><input id="account-current-password" type="password" autoComplete="current-password" minLength={10} maxLength={256} value={currentAccountPassword} onChange={(event) => setCurrentAccountPassword(event.target.value)} required /><label htmlFor="account-new-password">Новый пароль</label><input id="account-new-password" type="password" autoComplete="new-password" minLength={10} maxLength={256} value={newAccountPassword} onChange={(event) => setNewAccountPassword(event.target.value)} required /><button className="settings-action" type="submit" disabled={accountBusy || !currentAccountPassword || newAccountPassword.length < 10}>{accountBusy ? "Сохранение…" : "Изменить пароль"}</button>{accountMessage && <p className="settings-warning" role="status">{accountMessage}</p>}</form></> : <p>Используется общий пароль доступа, заданный владельцем сервиса.</p>}</div>
+        <div className="settings-section"><h3>Модель ИИ</h3><p>Модель задаётся серверной конфигурацией. Перед включением выбора будут проверены доступность и права API-провайдера.</p><div className="settings-readonly">Настроенная модель: {status === "ready" ? "сервер подключён" : status === "needs-key" ? "требуется API-ключ" : "проверка подключения"}</div></div>
       </section>
     </div>}
     {adminDialogOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAdminDialogOpen(false); }}>
