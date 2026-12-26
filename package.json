@@ -12,7 +12,7 @@
     "telegram:webhook": "node scripts/set-telegram-webhook.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "devDependencies": {
     "dotenv": "^16.6.1"
