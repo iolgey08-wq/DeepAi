@@ -46,6 +46,7 @@ export default function App() {
   });
   const [draft, setDraft] = useState("");
   const [pendingFiles, setPendingFiles] = useState<PendingAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<ServiceStatus>("checking");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -289,19 +290,19 @@ export default function App() {
       const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
       const isDocument = ["pdf", "txt", "md", "csv", "json"].includes(extension);
       if (!isImage && !isDocument) {
-        setAuthError("Поддерживаются изображения PNG/JPEG/WebP и документы PDF/TXT/MD/CSV/JSON.");
+        setAttachmentError("Поддерживаются изображения PNG/JPEG/WebP и документы PDF/TXT/MD/CSV/JSON.");
         continue;
       }
       if (file.size > 4 * 1024 * 1024) {
-        setAuthError("Размер одного вложения не должен превышать 4 МиБ.");
+        setAttachmentError("Размер одного вложения не должен превышать 4 МиБ.");
         continue;
       }
       if (isImage && imageCount >= 4) {
-        setAuthError("К одному сообщению можно прикрепить не более четырёх изображений.");
+        setAttachmentError("К одному сообщению можно прикрепить не более четырёх изображений.");
         continue;
       }
       if (isDocument && documentCount >= 2) {
-        setAuthError("К одному сообщению можно прикрепить не более двух документов.");
+        setAttachmentError("К одному сообщению можно прикрепить не более двух документов.");
         continue;
       }
       const data = await new Promise<string>((resolve, reject) => {
@@ -311,7 +312,7 @@ export default function App() {
         reader.readAsDataURL(file);
       }).catch(() => "");
       if (!data) {
-        setAuthError("Не удалось прочитать один из файлов.");
+        setAttachmentError("Не удалось прочитать один из файлов.");
         continue;
       }
       additions.push({ name: file.name, data, kind: isImage ? "image" : "file" });
@@ -319,7 +320,7 @@ export default function App() {
       else documentCount += 1;
     }
     setPendingFiles((current) => [...current, ...additions]);
-    if (additions.length) setAuthError("");
+    if (additions.length) setAttachmentError("");
   }
 
   function stopGeneration() {
@@ -388,7 +389,7 @@ export default function App() {
           <div className="suggestions">{suggestions.map((item) => <button key={item} onClick={() => void send(item)}>{item}<span>↗</span></button>)}</div>
         </div> : <div className="messages">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div>{message.files?.map((file) => <div className="message-attachment" key={file.filename}><FileText size={14}/><span>{file.filename}</span></div>)}{message.images?.map((src, imageIndex) => <img className="message-image" key={imageIndex} src={src} alt="Прикреплённое изображение" />)}<div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div></div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
       </div>
-      <footer className="composer-wrap">{pendingFiles.length > 0 && <div className="attachment-tray">{pendingFiles.map((file, index) => <div className="attachment-chip" key={file.name + index}>{file.kind === "image" ? <span>Изображение</span> : <FileText size={13}/>}<span>{file.name}</span><button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Удалить вложение">×</button></div>)}</div>}<form className="composer" onSubmit={submit}><input ref={fileInputRef} className="file-input" type="file" multiple accept=".pdf,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/pdf,text/plain,text/csv,application/json" onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /><button className="attach-button" type="button" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файлы"><Paperclip size={18}/></button><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim() && pendingFiles.length === 0} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
+      <footer className="composer-wrap">{attachmentError && <div className="attachment-error">{attachmentError}</div>}{pendingFiles.length > 0 && <div className="attachment-tray">{pendingFiles.map((file, index) => <div className="attachment-chip" key={file.name + index}>{file.kind === "image" ? <span>Изображение</span> : <FileText size={13}/>}<span>{file.name}</span><button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Удалить вложение">×</button></div>)}</div>}<form className="composer" onSubmit={submit}><input ref={fileInputRef} className="file-input" type="file" multiple accept=".pdf,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/pdf,text/plain,text/csv,application/json" onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /><button className="attach-button" type="button" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файлы"><Paperclip size={18}/></button><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim() && pendingFiles.length === 0} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
     </section>
     {adminDialogOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAdminDialogOpen(false); }}>
       <section className="admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-title">
