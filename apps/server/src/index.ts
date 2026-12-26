@@ -171,19 +171,57 @@ app.get("/api/auth/status", (req, res) => {
   res.json({ required: Boolean(accessPassword || accountAuthEnabled), authenticated: isAuthenticated(req), mode: accountAuthEnabled ? "accounts" : "shared-password" });
 });
 
-app.post("/api/auth/login", express.json({ limit: "16kb" }), loginLimiter, (req, res) => {
-  if (!accessPassword) return res.json({ ok: true, required: false });
+app.post("/api/auth/login", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
+  const email = typeof req.body?.email === "string" ? normalizeEmail(req.body.email) : "";
   const password = typeof req.body?.password === "string" && req.body.password.length <= 256 ? req.body.password : "";
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  if (accountAuthEnabled && database && await databaseReady && email && password) {
+    if (!isValidEmail(email)) return res.status(400).json({ error: "Проверьте адрес электронной почты" });
+    try {
+      const result = await database.query("SELECT id, password_hash FROM deepai_users WHERE email = $1 AND status = 'active' LIMIT 1", [email]);
+      const user = result.rows[0] as { id?: string; password_hash?: string } | undefined;
+      if (!user?.id || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
+        return res.status(401).json({ error: "Неверная почта или пароль" });
+      }
+      const accountCookie = "deepai_account=" + createAccountSessionToken(user.id, sessionSecret) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
+      res.setHeader("Set-Cookie", accountCookie);
+      return res.json({ ok: true, account: true });
+    } catch (error) {
+      logRequestError("auth.login", error, res.locals.requestId);
+      return res.status(503).json({ error: "Не удалось выполнить вход. Попробуйте позже." });
+    }
+  }
+  if (!accessPassword) return res.status(503).json({ error: "Регистрация аккаунтов требует подключённой PostgreSQL" });
   const provided = Buffer.from(password);
   const expected = Buffer.from(accessPassword);
   const valid = provided.length === expected.length && timingSafeEqual(provided, expected);
   if (!valid) return res.status(401).json({ error: "Неверный пароль" });
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  const sessionCookie = `deepai_session=${createSessionToken(sessionSigningSecret)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`;
+  const sessionCookie = "deepai_session=" + createSessionToken(sessionSigningSecret) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
   const cookies = [sessionCookie];
   if (!getOwnerId(req)) cookies.push(createOwnerCookie());
   res.setHeader("Set-Cookie", cookies);
-  res.json({ ok: true });
+  res.json({ ok: true, account: false });
+});
+
+app.post("/api/auth/register", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
+  if (!database || !await databaseReady) return res.status(503).json({ error: "Регистрация временно недоступна: база данных не подключена" });
+  const email = typeof req.body?.email === "string" ? normalizeEmail(req.body.email) : "";
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  if (!isValidEmail(email)) return res.status(400).json({ error: "Укажите корректный адрес электронной почты" });
+  if (password.length < 10 || password.length > 256) return res.status(400).json({ error: "Пароль должен содержать от 10 до 256 символов" });
+  try {
+    const passwordHash = await hashPassword(password);
+    const result = await database.query("INSERT INTO deepai_users (email, password_hash) VALUES ($1, $2) ON CONFLICT (email) DO NOTHING RETURNING id", [email, passwordHash]);
+    const user = result.rows[0] as { id?: string } | undefined;
+    if (!user?.id) return res.status(409).json({ error: "Аккаунт с такой почтой уже существует" });
+    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+    const accountCookie = "deepai_account=" + createAccountSessionToken(user.id, sessionSecret) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
+    res.setHeader("Set-Cookie", accountCookie);
+    res.status(201).json({ ok: true, account: true });
+  } catch (error) {
+    logRequestError("auth.register", error, res.locals.requestId);
+    res.status(503).json({ error: "Не удалось создать аккаунт. Попробуйте позже." });
+  }
 });
 
 app.post("/api/auth/logout", (_req, res) => {
