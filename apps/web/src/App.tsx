@@ -51,6 +51,9 @@ export default function App() {
   const [authRequired, setAuthRequired] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [password, setPassword] = useState("");
+  const [email, setEmail] = useState("");
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [accountMode, setAccountMode] = useState(false);
   const [authError, setAuthError] = useState("");
   const [usage, setUsage] = useState<UsageStats | null>(null);
   const [adminDialogOpen, setAdminDialogOpen] = useState(false);
@@ -272,10 +275,10 @@ export default function App() {
     event.preventDefault();
     setAuthError("");
     try {
-      const response = await fetch("/api/auth/login", {
+      const response = await fetch(accountMode && authMode === "register" ? "/api/auth/register" : "/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password })
+        body: JSON.stringify(accountMode ? { email, password } : { password })
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Не удалось войти");
