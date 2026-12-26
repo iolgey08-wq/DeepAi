@@ -15,7 +15,9 @@ import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fit
 import { BoundedCache } from "./bounded-cache.js";
 import { ConcurrencyGate } from "./concurrency-gate.js";
 import { createOwnerToken, createSessionToken, verifyOwnerToken, verifySessionToken } from "./session-security.js";
-import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
+
+import { createAccountSessionToken, createAdminSessionToken, hashPassword, isValidEmail, normalizeEmail, verifyAccountSessionToken, getAccountSessionVersion, verifyAdminSessionToken, verifyAdminUnlockCode, verifyPassword } from "./account-security.js";
+import { chatSchema, conversationMessagesSchema, imageGenerationSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -26,18 +28,28 @@ app.use((_req, res, next) => {
   next();
 });
 const port = Number(process.env.PORT ?? 3000);
-const model = process.env.OPENAI_MODEL || "gpt-6.3-astra";
+const model = "gpt-6.3-astra";
 const reasoningEffort = z.enum(["low", "medium", "high", "xhigh", "max"]).catch("high").parse(process.env.OPENAI_REASONING_EFFORT);
 const apiKey = process.env.OPENAI_API_KEY;
 const openaiTimeoutMs = positiveInt(process.env.OPENAI_TIMEOUT_MS, 180_000);
 const openaiMaxRetries = nonNegativeInt(process.env.OPENAI_MAX_RETRIES, 2);
 const openai = apiKey ? new OpenAI({ apiKey, timeout: openaiTimeoutMs, maxRetries: openaiMaxRetries }) : null;
+const imageApiKey = process.env.IMAGE_GENERATION_API_KEY || apiKey;
+const imageBaseUrl = process.env.IMAGE_GENERATION_BASE_URL?.trim();
+const imageOpenAI = imageApiKey ? new OpenAI({
+  apiKey: imageApiKey,
+  timeout: openaiTimeoutMs,
+  maxRetries: openaiMaxRetries,
+  ...(imageBaseUrl ? { baseURL: imageBaseUrl } : {})
+}) : null;
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
+const accountAuthEnabled = Boolean(process.env.DATABASE_URL);
+const adminUnlockCode = process.env.ADMIN_UNLOCK_CODE;
 const configuredSessionSecret = process.env.SESSION_SECRET;
 if (accessPassword && accessPassword.length > 256) {
   throw new Error("APP_ACCESS_PASSWORD must not exceed 256 characters");
 }
-if (process.env.NODE_ENV === "production" && (!accessPassword || accessPassword.length < 12)) {
+if (process.env.NODE_ENV === "production" && !process.env.DATABASE_URL && (!accessPassword || accessPassword.length < 12)) {
   throw new Error("APP_ACCESS_PASSWORD must contain at least 12 characters in production");
 }
 if (process.env.NODE_ENV === "production" && (!configuredSessionSecret || configuredSessionSecret.length < 32)) {
@@ -89,8 +101,16 @@ function getSessionToken(req: express.Request) {
   return match?.[1] ?? "";
 }
 
+function getAccountId(req: express.Request) {
+  const cookie = req.headers.cookie ?? "";
+  const token = cookie.match(/(?:^|;\s*)deepai_account=([^;]+)/)?.[1] ?? "";
+  return verifyAccountSessionToken(token, sessionSecret);
+}
+
 function isAuthenticated(req: express.Request) {
-  return !accessPassword || verifySessionToken(getSessionToken(req), sessionSigningSecret);
+  if (getAccountId(req)) return true;
+  if (accessPassword) return verifySessionToken(getSessionToken(req), sessionSigningSecret);
+  return !accountAuthEnabled;
 }
 
 function getOwnerId(req: express.Request) {
@@ -119,41 +139,183 @@ function ensureOwnerCookie(req: express.Request, res: express.Response) {
 const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false });
 const conversationWriteLimiter = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false });
 
-app.get("/api/auth/status", (req, res) => {
-  res.json({ required: Boolean(accessPassword), authenticated: isAuthenticated(req) });
+const adminUnlockLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false });
+function getAdminSessionToken(req: express.Request) {
+  const cookie = req.headers.cookie ?? "";
+  return cookie.match(/(?:^|;\s*)deepai_admin=([^;]+)/)?.[1] ?? "";
+}
+function isAdminAuthenticated(req: express.Request) {
+  // Admin privileges require both a valid user login and a separate short-lived admin session.
+  return isAuthenticated(req) && verifyAdminSessionToken(getAdminSessionToken(req), sessionSecret);
+}
+
+app.post("/api/admin/unlock", express.json({ limit: "16kb" }), adminUnlockLimiter, async (req, res) => {
+  if (!isAuthenticated(req) || !await accountIsActive(req)) return res.status(401).json({ error: "Сначала войдите в активный аккаунт DeepAi" });
+  const code = typeof req.body?.code === "string" ? req.body.code : "";
+  if (!verifyAdminUnlockCode(code, adminUnlockCode)) {
+    return res.status(403).json({ error: "Неверный код доступа или администрирование не настроено" });
+  }
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  const cookie = `deepai_admin=${createAdminSessionToken(sessionSecret)}; HttpOnly; SameSite=Strict; Path=/api/admin; Max-Age=1800${secure}`;
+  res.setHeader("Set-Cookie", cookie);
+  res.json({ ok: true, expiresInSeconds: 1800 });
 });
 
-app.post("/api/auth/login", express.json({ limit: "16kb" }), loginLimiter, (req, res) => {
-  if (!accessPassword) return res.json({ ok: true, required: false });
+app.get("/api/admin/status", async (req, res) => {
+  res.json({ authenticated: isAdminAuthenticated(req) && await accountIsActive(req), configured: Boolean(adminUnlockCode) });
+});
+
+app.post("/api/admin/lock", (_req, res) => {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  res.setHeader("Set-Cookie", `deepai_admin=; HttpOnly; SameSite=Strict; Path=/api/admin; Max-Age=0${secure}`);
+  res.json({ ok: true });
+});
+
+async function accountIsActive(req: express.Request) {
+  const accountId = getAccountId(req);
+  if (!accountId) return true;
+  if (!database || !await databaseReady) return false;
+  const cookie = req.headers.cookie ?? "";
+  const token = cookie.match(/(?:^|;\s*)deepai_account=([^;]+)/)?.[1] ?? "";
+  const tokenVersion = getAccountSessionVersion(token, sessionSecret);
+  if (tokenVersion === null) return false;
+  try {
+    const result = await database.query("SELECT session_version FROM deepai_users WHERE id = $1 AND status = 'active' LIMIT 1", [accountId]);
+    return result.rows[0] !== undefined && Number(result.rows[0].session_version) === tokenVersion;
+  } catch {
+    return false;
+  }
+}
+
+async function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (!isAdminAuthenticated(req)) return res.status(403).json({ error: "Требуется подтверждение прав администратора" });
+  if (!await accountIsActive(req)) return res.status(401).json({ error: "Аккаунт недоступен" });
+  return next();
+}
+
+
+app.get("/api/auth/status", async (req, res) => {
+  res.json({ required: Boolean(accessPassword || accountAuthEnabled), authenticated: isAuthenticated(req) && await accountIsActive(req), mode: accountAuthEnabled ? "accounts" : "shared-password" });
+});
+
+app.post("/api/auth/login", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
+  const email = typeof req.body?.email === "string" ? normalizeEmail(req.body.email) : "";
   const password = typeof req.body?.password === "string" && req.body.password.length <= 256 ? req.body.password : "";
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  if (accountAuthEnabled && database && await databaseReady && email && password) {
+    if (!isValidEmail(email)) return res.status(400).json({ error: "Проверьте адрес электронной почты" });
+    try {
+      const result = await database.query("SELECT id, password_hash, session_version FROM deepai_users WHERE email = $1 AND status = 'active' LIMIT 1", [email]);
+      const user = result.rows[0] as { id?: string; password_hash?: string; session_version?: number } | undefined;
+      if (!user?.id || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
+        return res.status(401).json({ error: "Неверная почта или пароль" });
+      }
+      const accountCookie = "deepai_account=" + createAccountSessionToken(user.id, sessionSecret, Date.now(), Number(user.session_version) || 0) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
+      res.setHeader("Set-Cookie", accountCookie);
+      return res.json({ ok: true, account: true });
+    } catch (error) {
+      logRequestError("auth.login", error, res.locals.requestId);
+      return res.status(503).json({ error: "Не удалось выполнить вход. Попробуйте позже." });
+    }
+  }
+  if (!accessPassword) return res.status(503).json({ error: "Регистрация аккаунтов требует подключённой PostgreSQL" });
   const provided = Buffer.from(password);
   const expected = Buffer.from(accessPassword);
   const valid = provided.length === expected.length && timingSafeEqual(provided, expected);
   if (!valid) return res.status(401).json({ error: "Неверный пароль" });
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  const sessionCookie = `deepai_session=${createSessionToken(sessionSigningSecret)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`;
+  const sessionCookie = "deepai_session=" + createSessionToken(sessionSigningSecret) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
   const cookies = [sessionCookie];
   if (!getOwnerId(req)) cookies.push(createOwnerCookie());
   res.setHeader("Set-Cookie", cookies);
-  res.json({ ok: true });
+  res.json({ ok: true, account: false });
+});
+
+app.post("/api/auth/register", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
+  if (!database || !await databaseReady) return res.status(503).json({ error: "Регистрация временно недоступна: база данных не подключена" });
+  const email = typeof req.body?.email === "string" ? normalizeEmail(req.body.email) : "";
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  if (!isValidEmail(email)) return res.status(400).json({ error: "Укажите корректный адрес электронной почты" });
+  if (password.length < 10 || password.length > 256) return res.status(400).json({ error: "Пароль должен содержать от 10 до 256 символов" });
+  try {
+    const passwordHash = await hashPassword(password);
+    const result = await database.query("INSERT INTO deepai_users (email, password_hash) VALUES ($1, $2) ON CONFLICT (email) DO NOTHING RETURNING id, session_version", [email, passwordHash]);
+    const user = result.rows[0] as { id?: string; session_version?: number } | undefined;
+    if (!user?.id) return res.status(409).json({ error: "Аккаунт с такой почтой уже существует" });
+    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+    const accountCookie = "deepai_account=" + createAccountSessionToken(user.id, sessionSecret, Date.now(), Number(user.session_version) || 0) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
+    res.setHeader("Set-Cookie", accountCookie);
+    res.status(201).json({ ok: true, account: true });
+  } catch (error) {
+    logRequestError("auth.register", error, res.locals.requestId);
+    res.status(503).json({ error: "Не удалось создать аккаунт. Попробуйте позже." });
+  }
 });
 
 app.post("/api/auth/logout", (_req, res) => {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  res.setHeader("Set-Cookie", `deepai_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
+  res.setHeader("Set-Cookie", [
+    "deepai_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + secure,
+    "deepai_account=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + secure,
+    "deepai_admin=; HttpOnly; SameSite=Strict; Path=/api/admin; Max-Age=0" + secure
+  ]);
   res.json({ ok: true });
 });
 
-function requireAccess(req: express.Request, res: express.Response, next: express.NextFunction) {
-  if (isAuthenticated(req)) {
-    ensureOwnerCookie(req, res);
-    return next();
+app.get("/api/auth/me", async (req, res) => {
+  const accountId = getAccountId(req);
+  if (!accountId || !database || !await databaseReady || !await accountIsActive(req)) return res.status(401).json({ error: "Требуется активный аккаунт DeepAi" });
+  try {
+    const result = await database.query("SELECT email, created_at FROM deepai_users WHERE id = $1 AND status = 'active' LIMIT 1", [accountId]);
+    const user = result.rows[0] as { email?: string; created_at?: Date | string } | undefined;
+    if (!user?.email) return res.status(401).json({ error: "Аккаунт недоступен" });
+    return res.json({ email: user.email, createdAt: user.created_at ? new Date(user.created_at).toISOString() : null });
+  } catch (error) {
+    logRequestError("auth.me", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось загрузить данные аккаунта" });
   }
-  return res.status(401).json({ error: "Для продолжения войдите в DeepAi" });
+});
+
+app.post("/api/auth/change-password", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
+  const accountId = getAccountId(req);
+  if (!accountId || !database || !await databaseReady || !await accountIsActive(req)) return res.status(401).json({ error: "Требуется активный аккаунт DeepAi" });
+  const currentPassword = typeof req.body?.currentPassword === "string" && req.body.currentPassword.length <= 256 ? req.body.currentPassword : "";
+  const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+  if (newPassword.length < 10 || newPassword.length > 256) return res.status(400).json({ error: "Новый пароль должен содержать от 10 до 256 символов" });
+  try {
+    const result = await database.query("SELECT password_hash, session_version FROM deepai_users WHERE id = $1 AND status = 'active' LIMIT 1", [accountId]);
+    const user = result.rows[0] as { password_hash?: string; session_version?: number } | undefined;
+    if (!user?.password_hash || !(await verifyPassword(currentPassword, user.password_hash))) {
+      return res.status(401).json({ error: "Текущий пароль указан неверно" });
+    }
+    const passwordHash = await hashPassword(newPassword);
+    const updated = await database.query("UPDATE deepai_users SET password_hash = $1, session_version = session_version + 1, updated_at = NOW() WHERE id = $2 RETURNING session_version", [passwordHash, accountId]);
+    const nextVersion = Number(updated.rows[0]?.session_version);
+    if (!Number.isSafeInteger(nextVersion)) throw new Error("Unable to rotate account sessions");
+    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+    const accountCookie = "deepai_account=" + createAccountSessionToken(accountId, sessionSecret, Date.now(), nextVersion) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
+    res.setHeader("Set-Cookie", accountCookie);
+    return res.json({ ok: true, message: "Пароль изменён" });
+  } catch (error) {
+    logRequestError("auth.change_password", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось изменить пароль. Попробуйте позже." });
+  }
+});
+
+async function requireAccess(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (!isAuthenticated(req)) return res.status(401).json({ error: "Для продолжения войдите в DeepAi" });
+  if (!await accountIsActive(req)) {
+    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+    res.setHeader("Set-Cookie", "deepai_account=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + secure);
+    return res.status(401).json({ error: "Аккаунт приостановлен или недоступен" });
+  }
+  ensureOwnerCookie(req, res);
+  return next();
 }
 
 app.use(["/api/chat", "/api/chat/stream"], requireAccess);
 app.use("/api/conversations", requireAccess);
+app.use("/api/projects", requireAccess);
+app.use("/api/preferences", requireAccess);
 
 type UsageRecord = { day: string; requests: number; inputTokens: number; outputTokens: number; reservedInputTokens: number; reservedOutputTokens: number };
 const usageByIp = new Map<string, UsageRecord>();
@@ -195,6 +357,26 @@ function trackModelUsage(req: express.Request, inputTokens?: number, outputToken
 }
 
 const webConcurrency = new ConcurrencyGate(limits.concurrent, limits.globalConcurrent);
+
+app.get("/api/admin/overview", requireAdmin, (_req, res) => {
+  res.json({
+    model,
+    reasoningEffort,
+    service: { apiConfigured: Boolean(openai), databaseConfigured: Boolean(database), telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN) },
+    limits: {
+      requestsPerMinute: limits.perMinute,
+      requestsPerDay: limits.perDay,
+      dailyInputTokens: limits.dailyInputTokens,
+      dailyOutputTokens: limits.dailyOutputTokens,
+      maxInputTokens: limits.inputTokens,
+      maxOutputTokens: limits.outputTokens,
+      concurrentPerVisitor: limits.concurrent,
+      concurrentGlobal: limits.globalConcurrent
+    },
+    adminSessionSeconds: 1800
+  });
+});
+
 function limitConcurrentGenerations(req: express.Request, res: express.Response, next: express.NextFunction) {
   const key = req.ip || req.socket.remoteAddress || "unknown";
   const reservation = webConcurrency.acquire(key);
@@ -266,6 +448,8 @@ function deleteCachedWebHistory(key: string) {
   webHistorySizes.delete(key);
 }
 function webOwnerKey(req: express.Request, res: express.Response) {
+  const accountId = getAccountId(req);
+  if (accountId) return createHash("sha256").update("account:" + accountId).digest("hex").slice(0, 24);
   const ownerId = res.locals.ownerId ?? getOwnerId(req);
   if (ownerId) return createHash("sha256").update(ownerId).digest("hex").slice(0, 24);
   return createHash("sha256").update(currentUsageKey(req)).digest("hex").slice(0, 24);
@@ -273,17 +457,81 @@ function webOwnerKey(req: express.Request, res: express.Response) {
 function webConversationKey(req: express.Request, id: string, res: express.Response) {
   return `${webOwnerKey(req, res)}:${id}`;
 }
+const preferenceSchema = z.object({ theme: z.enum(["dark", "light"]) });
+app.get("/api/preferences", async (req, res) => {
+  if (!database || !await databaseReady) return res.json({ theme: "dark", persistent: false });
+  try {
+    const result = await database.query("SELECT theme FROM deepai_preferences WHERE owner_key = $1 LIMIT 1", [webOwnerKey(req, res)]);
+    return res.json({ theme: result.rows[0]?.theme === "light" ? "light" : "dark", persistent: true });
+  } catch (error) {
+    logRequestError("preferences.load", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось загрузить настройки" });
+  }
+});
+app.put("/api/preferences", conversationWriteLimiter, express.json({ limit: "8kb" }), async (req, res) => {
+  if (!database || !await databaseReady) return res.status(503).json({ error: "Для синхронизации настроек требуется PostgreSQL" });
+  const parsed = preferenceSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Некорректные настройки" });
+  try {
+    await database.query(
+      "INSERT INTO deepai_preferences (owner_key, theme) VALUES ($1, $2) ON CONFLICT (owner_key) DO UPDATE SET theme = EXCLUDED.theme, updated_at = NOW()",
+      [webOwnerKey(req, res), parsed.data.theme]
+    );
+    return res.json({ ok: true, persistent: true });
+  } catch (error) {
+    logRequestError("preferences.save", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось сохранить настройки" });
+  }
+});
 const conversationIdSchema = z.string().uuid();
+const projectSchema = z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(60), createdAt: z.number().int().positive() });
+app.get("/api/projects", async (req, res) => {
+  if (!database || !await databaseReady) return res.json({ projects: [], persistent: false });
+  try {
+    const result = await database.query("SELECT project_id, name, created_at FROM deepai_projects WHERE owner_key = $1 ORDER BY created_at DESC LIMIT 100", [webOwnerKey(req, res)]);
+    return res.json({ projects: result.rows.map((row) => ({ id: String(row.project_id), name: String(row.name), createdAt: new Date(row.created_at).getTime() })), persistent: true });
+  } catch (error) {
+    logRequestError("web_projects.load", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось загрузить проекты" });
+  }
+});
+app.put("/api/projects", conversationWriteLimiter, express.json({ limit: "64kb" }), async (req, res) => {
+  if (!database || !await databaseReady) return res.status(503).json({ error: "Для синхронизации проектов требуется PostgreSQL" });
+  const parsed = z.object({ projects: z.array(projectSchema).max(100) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Некорректный список проектов" });
+  const ownerKey = webOwnerKey(req, res);
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN");
+    const ids = parsed.data.projects.map((project) => project.id);
+    await client.query("DELETE FROM deepai_projects WHERE owner_key = $1 AND NOT (project_id = ANY($2::uuid[]))", [ownerKey, ids]);
+    for (const project of parsed.data.projects) {
+      await client.query(
+        `INSERT INTO deepai_projects (owner_key, project_id, name, created_at) VALUES ($1, $2, $3, to_timestamp($4 / 1000.0))
+         ON CONFLICT (owner_key, project_id) DO UPDATE SET name = EXCLUDED.name`,
+        [ownerKey, project.id, project.name, project.createdAt]
+      );
+    }
+    await client.query("COMMIT");
+    return res.json({ ok: true, persistent: true });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    logRequestError("web_projects.save", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось сохранить проекты" });
+  } finally { client.release(); }
+});
 app.get("/api/conversations", async (req, res) => {
   const prefix = `${webOwnerKey(req, res)}:`;
   if (database && await databaseReady) {
     try {
       const result = await database.query(
-        "SELECT conversation_id, messages, updated_at FROM deepai_conversations WHERE channel = $1 AND conversation_id LIKE $2 ORDER BY updated_at DESC LIMIT 30",
+        "SELECT conversation_id, title, project_id, messages, updated_at FROM deepai_conversations WHERE channel = $1 AND conversation_id LIKE $2 ORDER BY updated_at DESC LIMIT 30",
         ["web", `${prefix}%`]
       );
       return res.json({ conversations: result.rows.map((row) => ({
         id: String(row.conversation_id).slice(prefix.length),
+        title: typeof row.title === "string" ? row.title : undefined,
+        projectId: typeof row.project_id === "string" ? row.project_id : null,
         messages: z.array(messageSchema).safeParse(row.messages).success ? row.messages : [],
         updatedAt: new Date(row.updated_at).getTime()
       })) });
@@ -299,17 +547,17 @@ app.get("/api/conversations", async (req, res) => {
 });
 app.put("/api/conversations/:id", conversationWriteLimiter, express.json({ limit: "48mb" }), async (req, res) => {
   const id = conversationIdSchema.safeParse(req.params.id);
-  const parsed = z.object({ messages: conversationMessagesSchema }).safeParse(req.body);
+  const parsed = z.object({ title: z.string().trim().min(1).max(80).optional(), projectId: z.string().uuid().nullable().optional(), messages: conversationMessagesSchema }).safeParse(req.body);
   if (!id.success || !parsed.success) return res.status(400).json({ error: "Некорректный диалог" });
   const key = webConversationKey(req, id.data, res);
   if (database && await databaseReady) {
     try {
       await database.query(
-        `INSERT INTO deepai_conversations (channel, conversation_id, messages, updated_at)
-         VALUES ($1, $2, $3::jsonb, NOW())
+        `INSERT INTO deepai_conversations (channel, conversation_id, title, project_id, messages, updated_at)
+         VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
          ON CONFLICT (channel, conversation_id)
-         DO UPDATE SET messages = EXCLUDED.messages, updated_at = NOW()`,
-        ["web", key, JSON.stringify(parsed.data.messages)]
+         DO UPDATE SET title = COALESCE(EXCLUDED.title, deepai_conversations.title), project_id = EXCLUDED.project_id, messages = EXCLUDED.messages, updated_at = NOW()`,
+        ["web", key, parsed.data.title ?? null, parsed.data.projectId ?? null, JSON.stringify(parsed.data.messages)]
       );
       await database.query(
         `DELETE FROM deepai_conversations
@@ -380,7 +628,16 @@ const databaseReady = database
         PRIMARY KEY (channel, conversation_id)
       )
     `).then(async () => {
+      await database!.query("ALTER TABLE deepai_conversations ADD COLUMN IF NOT EXISTS title TEXT");
+      await database!.query("ALTER TABLE deepai_conversations ADD COLUMN IF NOT EXISTS project_id UUID");
       await database!.query("CREATE INDEX IF NOT EXISTS deepai_conversations_updated_at_idx ON deepai_conversations (updated_at)");
+      await database!.query("CREATE TABLE IF NOT EXISTS deepai_users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, session_version INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+      await database!.query("ALTER TABLE deepai_users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0");
+      await database!.query("CREATE INDEX IF NOT EXISTS deepai_users_created_at_idx ON deepai_users (created_at DESC)");
+      await database!.query("CREATE TABLE IF NOT EXISTS deepai_projects (owner_key TEXT NOT NULL, project_id UUID NOT NULL, name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (owner_key, project_id))");
+      await database!.query("CREATE INDEX IF NOT EXISTS deepai_projects_owner_created_idx ON deepai_projects (owner_key, created_at DESC)");
+      await database!.query("CREATE TABLE IF NOT EXISTS deepai_preferences (owner_key TEXT PRIMARY KEY, theme TEXT NOT NULL DEFAULT 'dark' CHECK (theme IN ('dark', 'light')), model_id TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+      await database!.query("ALTER TABLE deepai_preferences ADD COLUMN IF NOT EXISTS model_id TEXT");
       return true;
     }).catch((error) => {
       logRequestError("database.initialize", error, "system");
@@ -558,16 +815,35 @@ app.post("/api/diagnostics/inference", requireAccess, inferenceDiagnosticsLimite
   }
 });
 
+
+const imageGenerationLimiter = rateLimit({ windowMs: 5 * 60_000, limit: 3, standardHeaders: "draft-8", legacyHeaders: false });
+app.post("/api/images/generate", requireAccess, imageGenerationLimiter, express.json({ limit: "32kb" }), async (req, res) => {
+  const parsedPrompt = imageGenerationSchema.safeParse(req.body);
+  if (!parsedPrompt.success) return res.status(400).json({ error: "Опишите изображение (от 1 до 4000 символов)." });
+  const prompt = parsedPrompt.data.prompt;
+  if (!imageOpenAI) return res.status(503).json({ error: "Настройте IMAGE_GENERATION_API_KEY или OPENAI_API_KEY на сервере." });
+  try {
+    const result = await imageOpenAI.images.generate({ model: "gpt-image-1", prompt, size: "1024x1024" });
+    const encoded = result.data?.[0]?.b64_json;
+    if (!encoded) return res.status(502).json({ error: "Сервис генерации не вернул изображение." });
+    return res.json({ image: "data:image/png;base64," + encoded });
+  } catch (error) {
+    logRequestError("images.generate", error, res.locals.requestId);
+    return res.status(502).json({ error: "Не удалось создать изображение. Проверьте доступ API к модели генерации и попробуйте ещё раз." });
+  }
+});
+
 app.get("/api/capabilities", requireAccess, (_req, res) => {
   res.json({
     model,
+    models: [{ id: model, label: "Astra 6.3", active: true }],
     reasoningEffort,
     streaming: true,
     context: { maxEstimatedInputTokens: limits.inputTokens, automaticallyDropsOldestMessages: true },
     attachments: {
       maxTotalDecodedBytesPerRequest: 32 * 1024 * 1024,
       images: { enabled: true, mimeTypes: ["image/png", "image/jpeg", "image/webp"], maxPerMessage: 4, maxBytesEach: 4 * 1024 * 1024 },
-      files: { enabled: true, mimeTypes: ["application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"], extensions: ["pdf", "txt", "md", "csv", "json"], maxPerMessage: 2, maxBytesEach: 4 * 1024 * 1024 },
+      files: { enabled: true, mimeTypes: ["application/pdf", "text/plain"], extensions: ["pdf", "txt"], maxPerMessage: 2, maxBytesEach: 4 * 1024 * 1024 },
       audio: { enabled: true, mimeTypes: ["audio/mpeg", "audio/mp4", "audio/wav", "audio/webm", "audio/ogg", "audio/pcm"], maxPerMessage: 1, maxBytesEach: 16 * 1024 * 1024 },
       video: { enabled: process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING === "true", mimeTypes: ["video/mp4"], maxPerRequest: 1, maxBytesEach: 12 * 1024 * 1024 }
     },
@@ -618,13 +894,13 @@ async function prepareResponsesInput(messages: AssistantRequestMessage[], signal
   }
 }
 
-async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>, maxOutputTokens = limits.outputTokens, signal?: AbortSignal) {
+async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>, maxOutputTokens = limits.outputTokens, signal?: AbortSignal, selectedModel = model, tools = getAssistantTools()) {
   if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
   const prepared = await prepareResponsesInput(messages, signal);
   try {
     const response = await openai.responses.create({
-      model,
+      model: selectedModel,
       reasoning: { effort: reasoningEffort },
       instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
       input: prepared.input,
@@ -648,6 +924,10 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
 app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
+  const selectedModel = model;
+  if (parsed.data.webSearch && process.env.DEEPAI_ENABLE_WEB_SEARCH !== "true") return res.status(403).json({ error: "Поиск в интернете не включён на сервере" });
+  if (parsed.data.codeInterpreter && process.env.DEEPAI_ENABLE_CODE_INTERPRETER !== "true") return res.status(403).json({ error: "Интерпретатор кода не включён на сервере" });
+  const requestTools = getAssistantTools(parsed.data.webSearch === true, parsed.data.codeInterpreter === true);
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
   const fittedContext = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
@@ -666,9 +946,9 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     if (!res.writableEnded) abortController.abort();
   });
   try {
-    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal);
+    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal, selectedModel, requestTools);
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens, estimatedInput, reservation.outputTokens);
-    res.json({ reply: result.text, model, incomplete: result.incomplete, incompleteReason: result.incompleteReason, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
+    res.json({ reply: result.text, model: selectedModel, incomplete: result.incomplete, incompleteReason: result.incompleteReason, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
     logRequestError("chat.request", error, res.locals.requestId);
     const message = error instanceof Error ? error.message : "Unknown server error";
@@ -681,6 +961,10 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
 app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
+  const selectedModel = model;
+  if (parsed.data.webSearch && process.env.DEEPAI_ENABLE_WEB_SEARCH !== "true") return res.status(403).json({ error: "Поиск в интернете не включён на сервере" });
+  if (parsed.data.codeInterpreter && process.env.DEEPAI_ENABLE_CODE_INTERPRETER !== "true") return res.status(403).json({ error: "Интерпретатор кода не включён на сервере" });
+  const requestTools = getAssistantTools(parsed.data.webSearch === true, parsed.data.codeInterpreter === true);
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
   const fittedContext = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
@@ -722,11 +1006,11 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
 
   try {
     const stream = await openai.responses.create({
-      model,
+      model: selectedModel,
       reasoning: { effort: reasoningEffort },
       instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
       input: prepared.input,
-      tools: getAssistantTools(),
+      tools: requestTools,
       max_output_tokens: reservation.outputTokens,
       stream: true
     }, { signal: abortController.signal });
@@ -736,7 +1020,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
         res.write(`data: ${JSON.stringify({ delta: event.delta })}\n\n`);
       } else if (event.type === "response.completed") {
         trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens, estimatedInput, reservation.outputTokens);
-        res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`);
+        res.write(`data: ${JSON.stringify({ done: true, model: selectedModel })}\n\n`);
       } else if (event.type === "response.incomplete") {
         trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens, estimatedInput, reservation.outputTokens);
         res.write(`data: ${JSON.stringify({ error: event.response.incomplete_details?.reason === "max_output_tokens" ? "Ответ достиг лимита выходных токенов. Увеличьте MAX_OUTPUT_TOKENS или сократите запрос." : "Модель завершила ответ не полностью." })}\n\n`);

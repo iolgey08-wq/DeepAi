@@ -9,22 +9,23 @@ function isValidBase64DataUrl(value: string, mimePattern: RegExp, maxBytes: numb
   return decoded.length <= maxBytes && decoded.toString("base64") === encoded;
 }
 
+export const imageGenerationSchema = z.object({
+  prompt: z.string().trim().min(1).max(4000)
+});
+
 export const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string().max(20000),
   images: z.array(z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^image\/(?:png|jpeg|webp)$/, 4 * 1024 * 1024))).max(4).optional(),
   files: z.array(z.object({
-    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt|md|csv|json)$/iu),
-    data: z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^(?:application\/pdf|text\/plain|text\/markdown|text\/csv|application\/json)$/, 4 * 1024 * 1024))
+    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt)$/iu),
+    data: z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^(?:application\/pdf|text\/plain)$/, 4 * 1024 * 1024))
   }).superRefine((file, context) => {
     const extension = file.filename.split(".").pop()?.toLowerCase();
     const mime = file.data.slice(5, file.data.indexOf(";"));
     const expectedMime: Record<string, string> = {
       pdf: "application/pdf",
       txt: "text/plain",
-      md: "text/markdown",
-      csv: "text/csv",
-      json: "application/json"
     };
     if (extension && expectedMime[extension] !== mime) {
       context.addIssue({ code: z.ZodIssueCode.custom, message: "File extension does not match its MIME type" });
@@ -61,6 +62,9 @@ function validateConversationAttachments(messages: z.infer<typeof messageSchema>
 
 export const conversationMessagesSchema = z.array(messageSchema).max(60).superRefine(validateConversationAttachments);
 export const chatSchema = z.object({
+  model: z.string().min(1).max(160).optional(),
+  webSearch: z.boolean().optional(),
+  codeInterpreter: z.boolean().optional(),
   messages: z.array(messageSchema).min(1).max(60)
 }).superRefine((payload, context) => {
   validateConversationAttachments(payload.messages, context);
