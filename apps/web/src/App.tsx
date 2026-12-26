@@ -578,7 +578,7 @@ export default function App() {
   useEffect(() => {
     if (authChecking || (authRequired && !authenticated)) return;
     let cancelled = false;
-    fetch("/api/preferences").then(async (response) => response.ok ? response.json() as Promise<{ theme?: string; persistent?: boolean }> : null)
+    fetch("/api/preferences").then(async (response) => response.ok ? response.json() as Promise<{ theme?: string; model?: string; persistent?: boolean }> : null)
       .then((data) => {
         if (cancelled || !data?.persistent) return;
         if (data.theme === "dark" || data.theme === "light") setTheme(data.theme);
@@ -609,7 +609,7 @@ export default function App() {
       conversations,
       projects,
       pinnedConversationIds,
-      preferences: { theme }
+      preferences: { theme, model: selectedModel }
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -663,8 +663,11 @@ export default function App() {
       }
       const preferences = data.preferences;
       if (preferences && typeof preferences === "object" && !Array.isArray(preferences)) {
-        const importedTheme = (preferences as Record<string, unknown>).theme;
+        const importedPreferences = preferences as Record<string, unknown>;
+        const importedTheme = importedPreferences.theme;
+        const importedModel = importedPreferences.model;
         if (importedTheme === "dark" || importedTheme === "light") setTheme(importedTheme);
+        if (typeof importedModel === "string" && availableModels.some((item) => item.id === importedModel)) setSelectedModel(importedModel);
       }
       window.alert("Импорт завершён. Диалогов: " + importedConversations.length + ", проектов: " + importedProjects.length + ". Совпадающие ID обновлены.");
       setSettingsOpen(false);
