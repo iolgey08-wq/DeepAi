@@ -168,6 +168,7 @@ const database = process.env.DATABASE_URL
   : null;
 const webHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>>();
 const webHistorySizes = new Map<string, number>();
+const maxWebHistoryEntries = 5_000;
 const maxWebHistoryBytes = 50 * 1024 * 1024;
 let webHistoryBytes = 0;
 function cacheWebHistory(key: string, messages: ChatMessage[]) {
@@ -179,7 +180,7 @@ function cacheWebHistory(key: string, messages: ChatMessage[]) {
     webHistorySizes.delete(key);
     webHistoryBytes -= previousSize;
   }
-  while (webHistoryBytes + size > maxWebHistoryBytes) {
+  while (webHistory.size >= maxWebHistoryEntries || webHistoryBytes + size > maxWebHistoryBytes) {
     const oldestKey = webHistory.keys().next().value;
     if (!oldestKey) break;
     webHistoryBytes -= webHistorySizes.get(oldestKey) ?? 0;
