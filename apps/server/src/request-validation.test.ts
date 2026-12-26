@@ -62,3 +62,11 @@ test("rejects malformed, non-canonical, and oversized Base64 attachment data", (
   const oversizedImage = "data:image/png;base64," + Buffer.alloc(4 * 1024 * 1024 + 1).toString("base64");
   assert.equal(messageSchema.safeParse({ role: "user", content: "", images: [oversizedImage] }).success, false);
 });
+
+test("accepts an optional bounded model identifier in chat requests", () => {
+  const messages = [{ role: "user", content: "Hello" }] as const;
+  assert.equal(chatSchema.safeParse({ messages }).success, true);
+  assert.equal(chatSchema.safeParse({ model: "provider/model-a", messages }).success, true);
+  assert.equal(chatSchema.safeParse({ model: "", messages }).success, false);
+  assert.equal(chatSchema.safeParse({ model: "x".repeat(161), messages }).success, false);
+});
