@@ -60,3 +60,10 @@ export function loadModelRegistry(
 
   return { activeModel, models: enabledModels };
 }
+
+export function resolveRequestedModel(registry: ModelRegistry, requested?: string): ConfiguredModel {
+  if (requested === undefined || requested.trim() === "") return registry.activeModel;
+  const selected = registry.models.find((item) => item.id === requested);
+  if (!selected) throw new Error("Requested model is not enabled in the server registry");
+  return selected;
+}
