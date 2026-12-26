@@ -261,3 +261,5 @@ button{color:inherit}
 .theme-light .admin-user-row{background:#fff;border-color:#ddd}
 .theme-light .admin-user-info strong{color:#222}
 .theme-light .admin-user-row button,.theme-light .admin-users-head button{background:#fff;border-color:#ccc;color:#333}
+
+.model-picker{max-width:min(38vw,260px);padding:5px 25px 5px 9px;border:1px solid #3b3b3b;border-radius:8px;background:#171717;color:#f1f1f1;font:inherit;font-weight:600;cursor:pointer;outline-offset:3px}.model-picker:disabled{opacity:.65;cursor:wait}.model-picker option{background:#171717;color:#fff}.theme-light .model-picker{background:#fff;color:#171717;border-color:#ccc}.theme-light .model-picker option{background:#fff;color:#171717}
