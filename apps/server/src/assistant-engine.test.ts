@@ -65,3 +65,9 @@ test("file Base64 payload size is not treated as ordinary text", () => {
   const large = estimateInputTokens([{ role: "user", content: "summarize", files: [{ filename: "a.pdf", data: "data:application/pdf;base64," + "A".repeat(2_000_000) }] }]);
   assert.ok(large > small);
 });
+
+test("large images receive a larger visual-token allowance", () => {
+  const small = estimateInputTokens([{ role: "user", content: "describe", images: ["data:image/png;base64,AAAA"] }]);
+  const large = estimateInputTokens([{ role: "user", content: "describe", images: ["data:image/png;base64," + "A".repeat(2_000_000)] }]);
+  assert.ok(large > small);
+});
