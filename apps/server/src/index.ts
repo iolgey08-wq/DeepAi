@@ -701,11 +701,11 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders();
   const heartbeat = setInterval(() => {
-    if (!res.destroyed) res.write(": keep-alive\\n\\n");
+    if (!res.destroyed) res.write(": keep-alive\n\n");
   }, 15_000);
   heartbeat.unref();
   if (fittedContext.droppedMessages > 0) {
-    res.write(`data: ${JSON.stringify({ contextTruncated: true, droppedMessages: fittedContext.droppedMessages })}\\n\\n`);
+    res.write(`data: ${JSON.stringify({ contextTruncated: true, droppedMessages: fittedContext.droppedMessages })}\n\n`);
   }
 
   try {
