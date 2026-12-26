@@ -28,7 +28,7 @@ app.use("/api/chat", rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: "
 
 function getSessionToken(req: express.Request) {
   const cookie = req.headers.cookie ?? "";
-  const match = cookie.match(/(?:^|;\\s*)deepai_session=([^;]+)/);
+  const match = cookie.match(/(?:^|;\s*)deepai_session=([^;]+)/);
   return match?.[1] ?? "";
 }
 
@@ -36,7 +36,7 @@ function isAuthenticated(req: express.Request) {
   if (!accessPassword) return true;
   const token = getSessionToken(req);
   const [expiresAt, signature] = token.split(".");
-  if (!expiresAt || !signature || !/^\\d+$/.test(expiresAt) || Number(expiresAt) < Date.now()) return false;
+  if (!expiresAt || !signature || !/^\d+$/.test(expiresAt) || Number(expiresAt) < Date.now()) return false;
   const expected = createHmac("sha256", sessionSecret).update(expiresAt).digest("base64url");
   const actualBuffer = Buffer.from(signature);
   const expectedBuffer = Buffer.from(expected);
