@@ -9,6 +9,10 @@ function isValidBase64DataUrl(value: string, mimePattern: RegExp, maxBytes: numb
   return decoded.length <= maxBytes && decoded.toString("base64") === encoded;
 }
 
+export const imageGenerationSchema = z.object({
+  prompt: z.string().trim().min(1).max(4000)
+});
+
 export const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string().max(20000),
