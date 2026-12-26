@@ -17,6 +17,7 @@ const app = express();
 app.set("trust proxy", 1);
 const port = Number(process.env.PORT ?? 3000);
 const model = process.env.OPENAI_MODEL || "gpt-6.3-astra";
+const reasoningEffort = z.enum(["low", "medium", "high", "xhigh", "max"]).catch("high").parse(process.env.OPENAI_REASONING_EFFORT);
 const apiKey = process.env.OPENAI_API_KEY;
 const openai = apiKey ? new OpenAI({ apiKey }) : null;
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
@@ -369,6 +370,7 @@ app.get("/api/health", async (_req, res) => {
 app.get("/api/capabilities", requireAccess, (_req, res) => {
   res.json({
     model,
+    reasoningEffort,
     streaming: true,
     attachments: {
       images: { enabled: true, mimeTypes: ["image/png", "image/jpeg", "image/webp"], maxPerMessage: 4, maxBytesEach: 4 * 1024 * 1024 },
@@ -429,7 +431,7 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
   try {
     const response = await openai.responses.create({
       model,
-      reasoning: { effort: "high" },
+      reasoning: { effort: reasoningEffort },
       instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
       input: prepared.input,
       tools: getAssistantTools(),
