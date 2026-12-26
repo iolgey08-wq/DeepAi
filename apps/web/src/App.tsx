@@ -821,14 +821,10 @@ export default function App() {
         {adminOverview ? <>
           <div className="admin-status-line"><span className="admin-status-dot" /> Административная сессия активна · 30 минут</div>
           <div className="admin-grid">
-            <div className="admin-stat"><span>Основная модель</span><strong>{adminOverview.model}</strong></div>
-            <div className="admin-stat"><span>Рассуждения</span><strong>{adminOverview.reasoningEffort}</strong></div>
-            <div className="admin-stat"><span>API модели</span><strong>{adminOverview.service.apiConfigured ? "Подключён" : "Не настроен"}</strong></div>
-            <div className="admin-stat"><span>PostgreSQL</span><strong>{adminOverview.service.databaseConfigured ? "Подключена" : "Не подключена"}</strong></div>
-            <div className="admin-stat"><span>Telegram</span><strong>{adminOverview.service.telegramConfigured ? "Подключён" : "Не настроен"}</strong></div>
+            <div className="admin-stat"><span>Модель</span><strong>Astra 6.3</strong></div>
+            <div className="admin-stat"><span>API</span><strong>{adminOverview.service.apiConfigured ? "Подключён" : "Не настроен"}</strong></div>
+            <div className="admin-stat"><span>База данных</span><strong>{adminOverview.service.databaseConfigured ? "Подключена" : "Не подключена"}</strong></div>
             <div className="admin-stat"><span>Запросов в минуту</span><strong>{adminOverview.limits.requestsPerMinute}</strong></div>
-            <div className="admin-stat"><span>Запросов в день</span><strong>{adminOverview.limits.requestsPerDay}</strong></div>
-            <div className="admin-stat"><span>Глобальные генерации</span><strong>{adminOverview.limits.concurrentGlobal}</strong></div>
           </div>
           <button className="admin-lock" onClick={() => void lockAdmin()}>Завершить сеанс администратора</button>
         </> : <form className="admin-unlock-form" onSubmit={(event) => void unlockAdmin(event)}>
