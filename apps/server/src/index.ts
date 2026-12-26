@@ -11,7 +11,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { estimateInputTokens, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
+import { calculateDailyTokenBudget, estimateInputTokens, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
 import { chatSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
 const app = express();
@@ -431,8 +431,16 @@ app.post("/api/chat", async (req, res) => {
   if (!inputWithinLimit(parsed.data.messages)) return res.status(413).json({ error: `Слишком большой контекст. Максимум около ${limits.inputTokens.toLocaleString("ru-RU")} входных токенов.` });
   const usage = getUsage(req);
   const estimatedInput = estimateInputTokens(parsed.data.messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
-  const outputBudget = Math.min(limits.outputTokens, limits.dailyOutputTokens - usage.outputTokens);
-  if (usage.inputTokens + estimatedInput > limits.dailyInputTokens || outputBudget <= 0) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
+  const tokenBudget = calculateDailyTokenBudget({
+    inputUsed: usage.inputTokens,
+    outputUsed: usage.outputTokens,
+    estimatedInput,
+    dailyInputLimit: limits.dailyInputTokens,
+    dailyOutputLimit: limits.dailyOutputTokens,
+    requestOutputLimit: limits.outputTokens
+  });
+  if (!tokenBudget.allowed) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
+  const outputBudget = tokenBudget.outputTokens;
   try {
     const result = await generateReply(parsed.data.messages, outputBudget);
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens);
@@ -451,8 +459,16 @@ app.post("/api/chat/stream", async (req, res) => {
   if (!inputWithinLimit(parsed.data.messages)) return res.status(413).json({ error: `Слишком большой контекст. Максимум около ${limits.inputTokens.toLocaleString("ru-RU")} входных токенов.` });
   const usage = getUsage(req);
   const estimatedInput = estimateInputTokens(parsed.data.messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
-  const outputBudget = Math.min(limits.outputTokens, limits.dailyOutputTokens - usage.outputTokens);
-  if (usage.inputTokens + estimatedInput > limits.dailyInputTokens || outputBudget <= 0) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
+  const tokenBudget = calculateDailyTokenBudget({
+    inputUsed: usage.inputTokens,
+    outputUsed: usage.outputTokens,
+    estimatedInput,
+    dailyInputLimit: limits.dailyInputTokens,
+    dailyOutputLimit: limits.dailyOutputTokens,
+    requestOutputLimit: limits.outputTokens
+  });
+  if (!tokenBudget.allowed) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
+  const outputBudget = tokenBudget.outputTokens;
   if (!openai) return res.status(503).json({ error: "OPENAI_API_KEY is not configured on the server" });
   let prepared: Awaited<ReturnType<typeof prepareResponsesInput>>;
   try {
@@ -542,12 +558,19 @@ if (telegramToken) {
       history.push({ role: "user", content: text });
       const requestMessages = history.slice(-20);
       const estimatedInput = estimateInputTokens(requestMessages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
-      const outputBudget = Math.min(limits.outputTokens, limits.dailyOutputTokens - quota.outputTokens);
-      if (quota.inputTokens + estimatedInput > limits.dailyInputTokens || outputBudget <= 0) {
+      const tokenBudget = calculateDailyTokenBudget({
+        inputUsed: quota.inputTokens,
+        outputUsed: quota.outputTokens,
+        estimatedInput,
+        dailyInputLimit: limits.dailyInputTokens,
+        dailyOutputLimit: limits.dailyOutputTokens,
+        requestOutputLimit: limits.outputTokens
+      });
+      if (!tokenBudget.allowed) {
         await ctx.reply("Достигнут дневной лимит токенов. Попробуйте завтра.");
         return;
       }
-      const result = await generateReply(requestMessages, outputBudget);
+      const result = await generateReply(requestMessages, tokenBudget.outputTokens);
       quota.inputTokens += result.usage?.input_tokens ?? estimatedInput;
       quota.outputTokens += result.usage?.output_tokens ?? 0;
       const reply = result.text;
