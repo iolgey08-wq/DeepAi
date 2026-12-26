@@ -723,16 +723,38 @@ export default function App() {
     setImageError("");
     setGeneratedImage("");
     try {
-      const response = await fetch("/api/images/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Не удалось создать изображение");
-      if (typeof data.image !== "string" || !data.image.startsWith("data:image/png;base64,")) throw new Error("Сервер вернул некорректное изображение");
+      const response = await fetch("/api/images/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ prompt })
+      });
+      const data = await response.json().catch(() => ({})) as { image?: unknown; error?: unknown };
+      if (!response.ok) {
+        const message = typeof data.error === "string" ? data.error : "Не удалось создать изображение";
+        if (response.status === 429) throw new Error("Лимит генерации достигнут. Подождите несколько минут и попробуйте снова.");
+        if (response.status === 401) setAuthenticated(false);
+        throw new Error(message);
+      }
+      if (typeof data.image !== "string" || !/^data:image\\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(data.image)) {
+        throw new Error("Сервис вернул изображение в неподдерживаемом формате");
+      }
       setGeneratedImage(data.image);
     } catch (error) {
       setImageError(error instanceof Error ? error.message : "Ошибка генерации");
     } finally {
       setImageBusy(false);
     }
+  }
+
+  function addGeneratedImageToChat() {
+    if (!generatedImage) return;
+    if (pendingFiles.filter((item) => item.kind === "image").length >= 4) {
+      setImageError("В одном сообщении можно отправить не более четырёх изображений. Удалите одно из вложений и повторите.");
+      return;
+    }
+    setPendingFiles((current) => [...current, { name: "deepai-generated.png", data: generatedImage, kind: "image" }]);
+    setImageDialogOpen(false);
+    setImageError("");
   }
 
   function submit(event: FormEvent) {
@@ -799,11 +821,22 @@ export default function App() {
     {imageDialogOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !imageBusy) setImageDialogOpen(false); }}>
       <section className="admin-dialog image-dialog" role="dialog" aria-modal="true" aria-labelledby="image-title">
         <div className="admin-dialog-head"><div><div className="admin-kicker">DEEPAI IMAGE</div><h2 id="image-title">Генератор изображений</h2></div><button className="admin-close" type="button" onClick={() => setImageDialogOpen(false)} aria-label="Закрыть">×</button></div>
-        <form className="image-generator-form" onSubmit={(event) => void generateImage(event)}><label htmlFor="image-prompt">Опишите изображение</label><textarea id="image-prompt" value={imagePrompt} onChange={(event) => setImagePrompt(event.target.value)} maxLength={4000} rows={4} placeholder="Например: футуристический город ночью, кинематографичный свет…" required/><button type="submit" disabled={!imagePrompt.trim() || imageBusy}>{imageBusy ? "Создаём изображение…" : "Сгенерировать"}</button></form>
+        <form className="image-generator-form" onSubmit={(event) => void generateImage(event)}>
+          <label htmlFor="image-prompt">Опишите изображение</label>
+          <textarea id="image-prompt" value={imagePrompt} onChange={(event) => setImagePrompt(event.target.value)} maxLength={4000} rows={4} placeholder="Например: футуристический город ночью, кинематографичный свет…" required disabled={imageBusy}/>
+          <div className="image-prompt-meta"><span>Чем точнее описание, тем лучше результат</span><span>{imagePrompt.length}/4000</span></div>
+          <button type="submit" disabled={!imagePrompt.trim() || imageBusy}>{imageBusy ? "Создаём изображение…" : generatedImage ? "Создать ещё раз" : "Сгенерировать"}</button>
+        </form>
         {imageError && <p className="image-error" role="alert">{imageError}</p>}
-        {imageBusy && <div className="image-loading">Создаём изображение…</div>}
-        {generatedImage && <div className="generated-image-result"><img src={generatedImage} alt="Созданное изображение"/><a href={generatedImage} download="deepai-image.png"><Download size={15}/> Сохранить PNG</a></div>}
-        <p className="image-footnote">Генерация требует настроенного API-ключа и доступной модели изображений.</p>
+        {imageBusy && <div className="image-loading" role="status" aria-live="polite"><span className="image-loading-indicator"/>Создаём изображение. Обычно это занимает некоторое время…</div>}
+        {generatedImage && <div className="generated-image-result">
+          <img src={generatedImage} alt="Созданное изображение"/>
+          <div className="generated-image-actions">
+            <a href={generatedImage} download="deepai-image.png"><Download size={15}/> Сохранить PNG</a>
+            <button type="button" onClick={addGeneratedImageToChat}><Paperclip size={15}/> Добавить в чат</button>
+          </div>
+        </div>}
+        <p className="image-footnote">Изображение создаётся отдельным сервисом генерации. Для работы необходим серверный ключ и доступ к модели изображений.</p>
       </section>
     </div>}
     {settingsOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
