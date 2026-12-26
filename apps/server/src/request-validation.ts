@@ -62,6 +62,8 @@ function validateConversationAttachments(messages: z.infer<typeof messageSchema>
 export const conversationMessagesSchema = z.array(messageSchema).max(60).superRefine(validateConversationAttachments);
 export const chatSchema = z.object({
   model: z.string().min(1).max(160).optional(),
+  webSearch: z.boolean().optional(),
+  codeInterpreter: z.boolean().optional(),
   messages: z.array(messageSchema).min(1).max(60)
 }).superRefine((payload, context) => {
   validateConversationAttachments(payload.messages, context);
