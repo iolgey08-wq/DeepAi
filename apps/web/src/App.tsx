@@ -9,7 +9,8 @@ type PendingAttachment = { name: string; data: string; kind: "file" | "image" };
 type Conversation = { id: string; title: string; updatedAt: number; messages: Message[]; projectId?: string };
 type Project = { id: string; name: string; createdAt: number };
 type UsageStats = { dateUtc: string; requests: number; inputTokens: number; outputTokens: number; activeGenerations: number; limits: { perDay: number; inputTokens: number; outputTokens: number } };
-type AdminOverview = { model: string; reasoningEffort: string; service: { apiConfigured: boolean; databaseConfigured: boolean; telegramConfigured: boolean }; limits: Record<string, number>; adminSessionSeconds: number };\ntype AdminUser = { id: string; email: string; status: "active" | "suspended"; createdAt: string };
+type AdminOverview = { model: string; reasoningEffort: string; service: { apiConfigured: boolean; databaseConfigured: boolean; telegramConfigured: boolean }; limits: Record<string, number>; adminSessionSeconds: number };
+type AdminUser = { id: string; email: string; status: "active" | "suspended"; createdAt: string };
 
 function isMessage(value: unknown): value is Message {
   if (value === null || typeof value !== "object") return false;
