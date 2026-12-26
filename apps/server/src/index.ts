@@ -11,7 +11,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { assistantInstructions, estimateInputTokens, toResponsesInput, getAssistantInstructions } from "./assistant-engine.js";
+import { assistantInstructions, estimateInputTokens, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -364,6 +364,7 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
     reasoning: { effort: "high" },
     instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
     input: toResponsesInput(messages),
+    tools: getAssistantTools(),
     max_output_tokens: maxOutputTokens
   });
   return { text: response.output_text?.trim() || "Не удалось получить текстовый ответ. Попробуйте ещё раз.", usage: response.usage };
@@ -413,6 +414,7 @@ app.post("/api/chat/stream", async (req, res) => {
       reasoning: { effort: "high" },
       instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
       input: toResponsesInput(parsed.data.messages),
+      tools: getAssistantTools(),
       max_output_tokens: outputBudget,
       stream: true
     }, { signal: abortController.signal });
