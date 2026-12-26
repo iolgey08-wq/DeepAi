@@ -162,9 +162,22 @@ app.post("/api/admin/lock", (_req, res) => {
   res.json({ ok: true });
 });
 
-function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
-  if (isAdminAuthenticated(req)) return next();
-  return res.status(403).json({ error: "Требуется подтверждение прав администратора" });
+async function accountIsActive(req: express.Request) {
+  const accountId = getAccountId(req);
+  if (!accountId) return true;
+  if (!database || !await databaseReady) return false;
+  try {
+    const result = await database.query("SELECT 1 FROM deepai_users WHERE id = $1 AND status = 'active' LIMIT 1", [accountId]);
+    return result.rowCount === 1;
+  } catch {
+    return false;
+  }
+}
+
+async function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (!isAdminAuthenticated(req)) return res.status(403).json({ error: "Требуется подтверждение прав администратора" });
+  if (!await accountIsActive(req)) return res.status(401).json({ error: "Аккаунт недоступен" });
+  return next();
 }
 
 
@@ -273,12 +286,15 @@ app.post("/api/auth/change-password", express.json({ limit: "16kb" }), loginLimi
   }
 });
 
-function requireAccess(req: express.Request, res: express.Response, next: express.NextFunction) {
-  if (isAuthenticated(req)) {
-    ensureOwnerCookie(req, res);
-    return next();
+async function requireAccess(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (!isAuthenticated(req)) return res.status(401).json({ error: "Для продолжения войдите в DeepAi" });
+  if (!await accountIsActive(req)) {
+    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+    res.setHeader("Set-Cookie", "deepai_account=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + secure);
+    return res.status(401).json({ error: "Аккаунт приостановлен или недоступен" });
   }
-  return res.status(401).json({ error: "Для продолжения войдите в DeepAi" });
+  ensureOwnerCookie(req, res);
+  return next();
 }
 
 app.use(["/api/chat", "/api/chat/stream"], requireAccess);
@@ -344,6 +360,38 @@ app.get("/api/admin/overview", requireAdmin, (_req, res) => {
     },
     adminSessionSeconds: 1800
   });
+});
+
+app.get("/api/admin/users", requireAdmin, async (_req, res) => {
+  if (!database || !await databaseReady) return res.status(503).json({ error: "Для управления пользователями требуется PostgreSQL" });
+  try {
+    const result = await database.query("SELECT id, email, status, created_at FROM deepai_users ORDER BY created_at DESC LIMIT 100");
+    return res.json({ users: result.rows.map((row) => ({
+      id: String(row.id),
+      email: String(row.email),
+      status: row.status === "suspended" ? "suspended" : "active",
+      createdAt: new Date(row.created_at).toISOString()
+    })) });
+  } catch (error) {
+    logRequestError("admin.users", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось загрузить пользователей" });
+  }
+});
+
+app.patch("/api/admin/users/:id", requireAdmin, express.json({ limit: "8kb" }), async (req, res) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  const status = z.enum(["active", "suspended"]).safeParse(req.body?.status);
+  if (!id.success || !status.success) return res.status(400).json({ error: "Некорректный пользователь или статус" });
+  if (id.data === getAccountId(req)) return res.status(400).json({ error: "Нельзя приостановить собственный аккаунт" });
+  if (!database || !await databaseReady) return res.status(503).json({ error: "База данных недоступна" });
+  try {
+    const result = await database.query("UPDATE deepai_users SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id, email, status", [status.data, id.data]);
+    if (!result.rows[0]) return res.status(404).json({ error: "Пользователь не найден" });
+    return res.json({ user: { id: String(result.rows[0].id), email: String(result.rows[0].email), status: result.rows[0].status } });
+  } catch (error) {
+    logRequestError("admin.users.update", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось изменить пользователя" });
+  }
 });
 
 function limitConcurrentGenerations(req: express.Request, res: express.Response, next: express.NextFunction) {
