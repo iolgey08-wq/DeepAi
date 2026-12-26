@@ -14,7 +14,7 @@ export const messageSchema = z.object({
   content: z.string().max(20000),
   images: z.array(z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^image\/(?:png|jpeg|webp)$/, 4 * 1024 * 1024))).max(4).optional(),
   files: z.array(z.object({
-    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt|md|csv|json)$/iu),
+    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt)$/iu),
     data: z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^(?:application\/pdf|text\/plain|text\/markdown|text\/csv|application\/json)$/, 4 * 1024 * 1024))
   }).superRefine((file, context) => {
     const extension = file.filename.split(".").pop()?.toLowerCase();
@@ -22,9 +22,6 @@ export const messageSchema = z.object({
     const expectedMime: Record<string, string> = {
       pdf: "application/pdf",
       txt: "text/plain",
-      md: "text/markdown",
-      csv: "text/csv",
-      json: "application/json"
     };
     if (extension && expectedMime[extension] !== mime) {
       context.addIssue({ code: z.ZodIssueCode.custom, message: "File extension does not match its MIME type" });
