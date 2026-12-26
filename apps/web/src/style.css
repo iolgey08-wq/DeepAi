@@ -308,3 +308,54 @@ button{color:inherit}
 .theme-light .generated-image-actions a{border-color:#ddd;color:#171717}
 .theme-light .generated-image-actions button{border-color:#171717;background:#171717;color:#fff}
 @media(max-width:520px){.image-dialog{width:min(100% - 24px,520px);max-height:calc(100dvh - 24px);overflow-y:auto}.generated-image-result img{max-height:52vh}.generated-image-actions{grid-template-columns:1fr}.image-prompt-meta{font-size:9px}}
+
+/* Global interaction and accessibility polish */
+:where(button,a,input,textarea,select):focus-visible{outline:2px solid #bdbdbd;outline-offset:3px}
+button:disabled{cursor:not-allowed}
+.composer textarea{min-height:38px;overflow-y:auto;field-sizing:content}
+.message-image{max-width:min(100%,520px);height:auto}
+@media(hover:none){.conversation-action,.project-action{opacity:1}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+/* Keep every dialog consistent with the selected monochrome theme */
+.theme-light .admin-dialog{background:#fff;border-color:#d8d8d8;color:#171717}
+.theme-light .admin-dialog-head h2,.theme-light .admin-users-head h3,.theme-light .settings-section h3{color:#171717}
+.theme-light .admin-close{background:#f5f5f5;border-color:#ddd;color:#333}
+.theme-light .admin-status-line,.theme-light .admin-note{color:#555}
+.theme-light .admin-stat{background:#f7f7f7;border-color:#ddd}
+.theme-light .admin-stat span{color:#777}
+.theme-light .admin-stat strong{color:#171717}
+.theme-light .admin-lock,.theme-light .admin-unlock-form button{background:#171717;border-color:#171717;color:#fff}
+.theme-light .admin-unlock-form p{color:#666}
+.theme-light .admin-unlock-form input{background:#fff;border-color:#ccc;color:#171717}
+.theme-light .settings-section{border-color:#e4e4e4}
+.theme-light .settings-section p,.theme-light .settings-warning{color:#666}
+.theme-light .settings-choice button,.theme-light .settings-action,.theme-light .settings-danger{background:#fff;border-color:#ccc;color:#333}
+.theme-light .settings-choice button.selected{background:#171717;border-color:#171717;color:#fff}
+.theme-light .settings-danger{border-color:#999;color:#222}
+.theme-light .settings-readonly{background:#f7f7f7;border-color:#ddd;color:#333}
+.theme-light .account-password-form label{color:#555}
+.theme-light .account-password-form input{background:#fff;border-color:#ccc;color:#171717}
+.theme-light .image-error{color:#555}
+.theme-light .image-loading{color:#666}
+.theme-light .image-footnote{color:#777}
+.theme-light .image-generator-form label{color:#555}
+.theme-light .image-generator-form button{background:#171717;border-color:#171717;color:#fff}
+.theme-light .admin-users-head button,.theme-light .admin-user-row button{background:#fff;border-color:#ccc;color:#333}
+.theme-light .admin-user-row{background:#f8f8f8;border-color:#ddd}
+.theme-light .admin-user-info strong{color:#222}
+.theme-light .admin-user-info span{color:#777}
+@media(max-width:700px){
+  .topbar{gap:8px}
+  .topbar-actions{margin-left:auto}
+  .temporary-mode .topbar::after{content:"Временный чат";font-size:9px;white-space:nowrap}
+  .conversation{padding-bottom:18px}
+  .composer textarea{font-size:16px}
+}
+@media(max-width:380px){
+  .top-model{gap:6px;margin-left:4px;font-size:12px}
+  .topbar{padding:0 9px}
+  .topbar-actions{gap:5px}
+  .logout{padding:6px 7px;font-size:10px}
+  .composer{gap:6px;padding:8px}
+  .attach-button{width:32px;height:32px;flex-basis:32px}
+}
