@@ -63,7 +63,6 @@ function logRequestError(scope: string, error: unknown, requestId: string, level
     scope,
     requestId,
     errorName: candidate.name.slice(0, 80),
-    message: candidate.message.slice(0, 500),
     ...(typeof status === "number" && Number.isInteger(status) && status > 0 ? { status } : {})
   }));
 }
