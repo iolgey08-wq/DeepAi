@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Bot, Copy, FileText, Folder, FolderPlus, GitBranch, Menu, Paperclip, Pencil, Plus, RefreshCw, Search, Send, Sparkles, Square, Star, Trash2, User, Wifi, WifiOff, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
@@ -556,12 +556,12 @@ export default function App() {
           const group = `${pinnedConversationIds.includes(conversation.id) ? "Закреплённые · " : ""}${conversationDateGroup(conversation.updatedAt)}`;
           const previous = index ? visibleConversations[index - 1] : null;
           const previousGroup = previous ? `${pinnedConversationIds.includes(previous.id) ? "Закреплённые · " : ""}${conversationDateGroup(previous.updatedAt)}` : "";
-          return <React.Fragment key={conversation.id}>{group !== previousGroup && <div className="conversation-date-label">{group}</div>}<div className="conversation-row">
+          return <Fragment key={conversation.id}>{group !== previousGroup && <div className="conversation-date-label">{group}</div>}<div className="conversation-row">
           <button className={"conversation-link " + (conversation.id === activeConversationId ? "active" : "")} onClick={() => { setTemporaryChat(false); setActiveConversationId(conversation.id); setMessages(conversation.messages); setMenuOpen(false); }}><span>{conversation.title}</span></button>
           <button className="conversation-action" onClick={() => renameConversation(conversation.id)} aria-label="Переименовать диалог"><Pencil size={12}/></button>
           <button className={"conversation-action " + (pinnedConversationIds.includes(conversation.id) ? "pinned" : "")} onClick={() => togglePinnedConversation(conversation.id)} aria-label={pinnedConversationIds.includes(conversation.id) ? "Открепить диалог" : "Закрепить диалог"}><Star size={13}/></button>
           <button className="conversation-action delete" onClick={() => void deleteConversation(conversation.id)} aria-label="Удалить диалог"><Trash2 size={13}/></button>
-        </div></React.Fragment>;
+        </div></Fragment>;
         })}
         {visibleConversations.length === 0 && <div className="history-empty">{historyQuery ? "Ничего не найдено" : "Пока нет диалогов"}</div>}
       </div>
