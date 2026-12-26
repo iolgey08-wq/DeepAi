@@ -700,6 +700,10 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   res.setHeader("Connection", "keep-alive");
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders();
+  const heartbeat = setInterval(() => {
+    if (!res.destroyed) res.write(": keep-alive\\n\\n");
+  }, 15_000);
+  heartbeat.unref();
   if (fittedContext.droppedMessages > 0) {
     res.write(`data: ${JSON.stringify({ contextTruncated: true, droppedMessages: fittedContext.droppedMessages })}\\n\\n`);
   }
@@ -737,6 +741,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
       res.end();
     }
   } finally {
+    clearInterval(heartbeat);
     await prepared.cleanup();
     reservation.release();
   }
