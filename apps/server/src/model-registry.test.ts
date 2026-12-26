@@ -45,3 +45,15 @@ test("rejects client-like or malformed model identifiers", () => {
   ]), "provider/model-a"), /invalid model id/);
   assert.throws(() => loadModelRegistry(undefined, ""), /OPENAI_MODEL/);
 });
+
+test("resolves only enabled models and falls back to the configured default", () => {
+  const registry = loadModelRegistry(JSON.stringify([
+    { id: "provider/model-a", label: "Model A" },
+    { id: "provider/model-b", label: "Model B" },
+    { id: "provider/model-c", label: "Hidden", enabled: false }
+  ]), "provider/model-a");
+  assert.equal(resolveRequestedModel(registry).id, "provider/model-a");
+  assert.equal(resolveRequestedModel(registry, "provider/model-b").id, "provider/model-b");
+  assert.throws(() => resolveRequestedModel(registry, "provider/model-c"), /not enabled/);
+  assert.throws(() => resolveRequestedModel(registry, "attacker/model"), /not enabled/);
+});
