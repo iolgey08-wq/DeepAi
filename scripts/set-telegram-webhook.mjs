@@ -1,3 +1,5 @@
+import "dotenv/config";
+
 const token = process.env.TELEGRAM_BOT_TOKEN;
 const baseUrl = process.env.APP_BASE_URL?.replace(/\/$/, "");
 const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
