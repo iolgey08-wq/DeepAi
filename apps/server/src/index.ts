@@ -356,6 +356,22 @@ app.get("/api/health", async (_req, res) => {
   });
 });
 
+app.get("/api/capabilities", requireAccess, (_req, res) => {
+  res.json({
+    model,
+    streaming: true,
+    attachments: {
+      images: { enabled: true, mimeTypes: ["image/png", "image/jpeg", "image/webp"], maxPerMessage: 4, maxBytesEach: 4 * 1024 * 1024 },
+      files: { enabled: true, mimeTypes: ["application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"], extensions: ["pdf", "txt", "md", "csv", "json"], maxPerMessage: 2, maxBytesEach: 4 * 1024 * 1024 }
+    },
+    tools: {
+      webSearch: process.env.DEEPAI_ENABLE_WEB_SEARCH === "true",
+      codeInterpreter: process.env.DEEPAI_ENABLE_CODE_INTERPRETER === "true"
+    },
+    limits
+  });
+});
+
 async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>, maxOutputTokens = limits.outputTokens) {
   if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
