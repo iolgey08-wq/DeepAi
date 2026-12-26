@@ -229,9 +229,8 @@ app.post("/api/chat/stream", async (req, res) => {
       reasoning: { effort: "high" },
       instructions: assistantInstructions,
       input: toResponsesInput(parsed.data.messages),
-      stream: true,
-      signal: abortController.signal
-    });
+      stream: true
+    }, { signal: abortController.signal });
     for await (const event of stream) {
       if (res.destroyed) break;
       if (event.type === "response.output_text.delta") {
