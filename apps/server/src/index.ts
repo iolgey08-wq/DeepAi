@@ -190,6 +190,15 @@ function cacheWebHistory(key: string, messages: ChatMessage[]) {
   webHistory.set(key, messages);
   webHistorySizes.set(key, size);
   webHistoryBytes += size;
+  const ownerPrefix = `${key.slice(0, key.indexOf(":") + 1)}`;
+  const ownerKeys = [...webHistory.keys()].filter((entryKey) => entryKey.startsWith(ownerPrefix));
+  while (ownerKeys.length > 30) {
+    const oldestOwnerKey = ownerKeys.shift();
+    if (!oldestOwnerKey) break;
+    webHistoryBytes = Math.max(0, webHistoryBytes - (webHistorySizes.get(oldestOwnerKey) ?? 0));
+    webHistorySizes.delete(oldestOwnerKey);
+    webHistory.delete(oldestOwnerKey);
+  }
   return true;
 }
 function deleteCachedWebHistory(key: string) {
@@ -242,6 +251,15 @@ app.put("/api/conversations/:id", requireAccess, async (req, res) => {
          ON CONFLICT (channel, conversation_id)
          DO UPDATE SET messages = EXCLUDED.messages, updated_at = NOW()`,
         ["web", key, JSON.stringify(parsed.data.messages)]
+      );
+      await database.query(
+        `DELETE FROM deepai_conversations
+         WHERE channel = $1 AND conversation_id IN (
+           SELECT conversation_id FROM deepai_conversations
+           WHERE channel = $1 AND conversation_id LIKE $2
+           ORDER BY updated_at DESC, conversation_id DESC OFFSET 30
+         )`,
+        ["web", `${webOwnerKey(req)}:%`]
       );
     } catch (error) {
       console.error("Could not persist web conversation:", error);
