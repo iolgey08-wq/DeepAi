@@ -534,7 +534,11 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
       } else if (event.type === "response.completed") {
         trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens);
         res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`);
+      } else if (event.type === "response.incomplete") {
+        trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens);
+        res.write(`data: ${JSON.stringify({ error: event.response.incomplete_details?.reason === "max_output_tokens" ? "Ответ достиг лимита выходных токенов. Увеличьте MAX_OUTPUT_TOKENS или сократите запрос." : "Модель завершила ответ не полностью." })}\n\n`);
       } else if (event.type === "response.failed") {
+        trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens);
         res.write(`data: ${JSON.stringify({ error: "Модель не смогла завершить ответ" })}\n\n`);
       }
     }
