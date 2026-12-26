@@ -9,7 +9,7 @@ type PendingAttachment = { name: string; data: string; kind: "file" | "image" };
 type Conversation = { id: string; title: string; updatedAt: number; messages: Message[]; projectId?: string };
 type Project = { id: string; name: string; createdAt: number };
 type UsageStats = { dateUtc: string; requests: number; inputTokens: number; outputTokens: number; activeGenerations: number; limits: { perDay: number; inputTokens: number; outputTokens: number } };
-type AdminOverview = { model: string; reasoningEffort: string; service: { apiConfigured: boolean; databaseConfigured: boolean; telegramConfigured: boolean }; limits: Record<string, number>; adminSessionSeconds: number };
+type AdminOverview = { model: string; reasoningEffort: string; service: { apiConfigured: boolean; databaseConfigured: boolean; telegramConfigured: boolean }; limits: Record<string, number>; adminSessionSeconds: number };\ntype AdminUser = { id: string; email: string; status: "active" | "suspended"; createdAt: string };
 
 function isMessage(value: unknown): value is Message {
   if (value === null || typeof value !== "object") return false;
@@ -100,6 +100,9 @@ export default function App() {
   const [adminCode, setAdminCode] = useState("");
   const [adminError, setAdminError] = useState("");
   const [adminOverview, setAdminOverview] = useState<AdminOverview | null>(null);
+  const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
+  const [adminUsersError, setAdminUsersError] = useState("");
+  const [adminUsersLoading, setAdminUsersLoading] = useState(false);
   const [adminLoading, setAdminLoading] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -200,9 +203,47 @@ export default function App() {
       .then(async (data: { authenticated?: boolean } | null) => {
         if (!data?.authenticated) return;
         const response = await fetch("/api/admin/overview");
-        if (response.ok) setAdminOverview(await response.json() as AdminOverview);
+        if (response.ok) {
+          setAdminOverview(await response.json() as AdminOverview);
+          const usersResponse = await fetch("/api/admin/users");
+          if (usersResponse.ok) {
+            const usersData = await usersResponse.json() as { users?: AdminUser[] };
+            setAdminUsers(usersData.users ?? []);
+          }
+        }
       }).catch(() => undefined);
   }, []);
+
+  async function refreshAdminUsers() {
+    setAdminUsersLoading(true);
+    setAdminUsersError("");
+    try {
+      const response = await fetch("/api/admin/users");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Не удалось загрузить пользователей");
+      setAdminUsers(Array.isArray(data.users) ? data.users as AdminUser[] : []);
+    } catch (error) {
+      setAdminUsersError(error instanceof Error ? error.message : "Ошибка загрузки пользователей");
+    } finally {
+      setAdminUsersLoading(false);
+    }
+  }
+
+  async function setAdminUserStatus(user: AdminUser) {
+    const status = user.status === "active" ? "suspended" : "active";
+    try {
+      const response = await fetch("/api/admin/users/" + encodeURIComponent(user.id), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Не удалось изменить статус");
+      setAdminUsers((current) => current.map((item) => item.id === user.id ? { ...item, status } : item));
+    } catch (error) {
+      setAdminUsersError(error instanceof Error ? error.message : "Ошибка изменения статуса");
+    }
+  }
 
   async function unlockAdmin(event: FormEvent) {
     event.preventDefault();
@@ -220,6 +261,7 @@ export default function App() {
       if (!overviewResponse.ok) throw new Error("Не удалось загрузить данные панели");
       setAdminOverview(await overviewResponse.json() as AdminOverview);
       setAdminCode("");
+      await refreshAdminUsers();
     } catch (error) {
       setAdminError(error instanceof Error ? error.message : "Ошибка доступа");
     } finally {
@@ -230,6 +272,8 @@ export default function App() {
   async function lockAdmin() {
     await fetch("/api/admin/lock", { method: "POST" }).catch(() => undefined);
     setAdminOverview(null);
+    setAdminUsers([]);
+    setAdminUsersError("");
     setAdminDialogOpen(false);
   }
 
@@ -738,7 +782,7 @@ export default function App() {
             <div className="admin-stat"><span>Запросов в день</span><strong>{adminOverview.limits.requestsPerDay}</strong></div>
             <div className="admin-stat"><span>Глобальные генерации</span><strong>{adminOverview.limits.concurrentGlobal}</strong></div>
           </div>
-          <p className="admin-note">Это первый экран администрирования. Управление пользователями, тарифами, платежами, моделями и системными настройками будет добавляться следующими этапами.</p>
+          <section className="admin-users"><div className="admin-users-head"><h3>Пользователи</h3><button type="button" onClick={() => void refreshAdminUsers()} disabled={adminUsersLoading}>{adminUsersLoading ? "Обновление…" : "Обновить"}</button></div>{adminUsersError && <p className="admin-users-error" role="alert">{adminUsersError}</p>}{adminUsers.length ? <div className="admin-users-list">{adminUsers.map((user) => <div className="admin-user-row" key={user.id}><div className="admin-user-info"><strong>{user.email}</strong><span>{user.status === "active" ? "Активен" : "Приостановлен"} · {new Date(user.createdAt).toLocaleDateString("ru-RU")}</span></div><button type="button" className={user.status === "active" ? "suspend" : "restore"} onClick={() => void setAdminUserStatus(user)}>{user.status === "active" ? "Приостановить" : "Восстановить"}</button></div>)}</div> : <p className="admin-note">{adminOverview.service.databaseConfigured ? "Пользователей пока нет." : "Подключите PostgreSQL для управления аккаунтами."}</p>}</section>
           <button className="admin-lock" onClick={() => void lockAdmin()}>Завершить сеанс администратора</button>
         </> : <form className="admin-unlock-form" onSubmit={(event) => void unlockAdmin(event)}>
           <p>Введите секретный код администратора. Проверка выполняется сервером; код не сохраняется в браузере.</p>
