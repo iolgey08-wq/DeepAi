@@ -136,7 +136,8 @@ function getAdminSessionToken(req: express.Request) {
   return cookie.match(/(?:^|;\\s*)deepai_admin=([^;]+)/)?.[1] ?? "";
 }
 function isAdminAuthenticated(req: express.Request) {
-  return verifyAdminSessionToken(getAdminSessionToken(req), sessionSecret);
+  // Admin privileges require both a valid user login and a separate short-lived admin session.
+  return isAuthenticated(req) && verifyAdminSessionToken(getAdminSessionToken(req), sessionSecret);
 }
 
 app.post("/api/admin/unlock", express.json({ limit: "16kb" }), adminUnlockLimiter, (req, res) => {
@@ -228,7 +229,8 @@ app.post("/api/auth/logout", (_req, res) => {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
   res.setHeader("Set-Cookie", [
     "deepai_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + secure,
-    "deepai_account=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + secure
+    "deepai_account=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + secure,
+    "deepai_admin=; HttpOnly; SameSite=Strict; Path=/api/admin; Max-Age=0" + secure
   ]);
   res.json({ ok: true });
 });
