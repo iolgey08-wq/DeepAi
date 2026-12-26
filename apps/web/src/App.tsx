@@ -81,8 +81,8 @@ export default function App() {
   const [attachmentError, setAttachmentError] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<ServiceStatus>("checking");
-  const [availableModels, setAvailableModels] = useState<AvailableModel[]>([]);
-  const [selectedModel, setSelectedModel] = useState(() => localStorage.getItem("deepai-model") || "");
+  const availableModels: AvailableModel[] = [{ id: "gpt-6.3-astra", label: "Astra 6.3", active: true }];
+  const selectedModel = "gpt-6.3-astra";
   const [menuOpen, setMenuOpen] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
   const [authRequired, setAuthRequired] = useState(false);
@@ -138,31 +138,6 @@ export default function App() {
       .catch(() => { if (!cancelled) setAccountEmail(""); });
     return () => { cancelled = true; };
   }, [accountMode, authenticated]);
-
-  useEffect(() => {
-    if (authChecking || (authRequired && !authenticated)) return;
-    let cancelled = false;
-    fetch("/api/capabilities").then(async (response) => {
-      if (!response.ok) throw new Error("Capabilities unavailable");
-      return response.json() as Promise<{ models?: AvailableModel[]; model?: string }>;
-    }).then((data) => {
-      if (cancelled) return;
-      const models = Array.isArray(data.models) ? data.models.filter((item) => item && typeof item.id === "string" && typeof item.label === "string") : [];
-      setAvailableModels(models);
-      const saved = localStorage.getItem("deepai-model");
-      const next = models.some((item) => item.id === saved) ? saved! : models.find((item) => item.active)?.id || data.model || "";
-      setSelectedModel(next);
-    }).catch(() => {
-      if (!cancelled) setAvailableModels([]);
-    });
-    return () => { cancelled = true; };
-  }, [authChecking, authRequired, authenticated]);
-
-  useEffect(() => {
-    if (selectedModel) {
-      try { localStorage.setItem("deepai-model", selectedModel); } catch { /* Optional preference */ }
-    }
-  }, [selectedModel]);
 
   useEffect(() => {
     fetch("/api/health").then(async (r) => {
@@ -578,16 +553,15 @@ export default function App() {
   useEffect(() => {
     if (authChecking || (authRequired && !authenticated)) return;
     let cancelled = false;
-    fetch("/api/preferences").then(async (response) => response.ok ? response.json() as Promise<{ theme?: string; model?: string; persistent?: boolean }> : null)
+    fetch("/api/preferences").then(async (response) => response.ok ? response.json() as Promise<{ theme?: string; persistent?: boolean }> : null)
       .then((data) => {
         if (cancelled || !data?.persistent) return;
         if (data.theme === "dark" || data.theme === "light") setTheme(data.theme);
-        if (data.model && availableModels.some((item) => item.id === data.model)) setSelectedModel(data.model);
       })
       .catch(() => undefined)
       .finally(() => { if (!cancelled) preferencesLoaded.current = true; });
     return () => { cancelled = true; };
-  }, [authChecking, authRequired, authenticated, availableModels]);
+  }, [authChecking, authRequired, authenticated]);
 
   useEffect(() => {
     if (!preferencesLoaded.current || (authRequired && !authenticated)) return;
@@ -595,11 +569,11 @@ export default function App() {
       void fetch("/api/preferences", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ theme, ...(selectedModel ? { model: selectedModel } : {}) })
+        body: JSON.stringify({ theme })
       }).catch(() => undefined);
     }, 500);
     return () => clearTimeout(timer);
-  }, [theme, selectedModel, authRequired, authenticated]);
+  }, [theme, authRequired, authenticated]);
 
 
   function exportData() {
@@ -609,7 +583,7 @@ export default function App() {
       conversations,
       projects,
       pinnedConversationIds,
-      preferences: { theme, model: selectedModel }
+      preferences: { theme }
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -665,9 +639,7 @@ export default function App() {
       if (preferences && typeof preferences === "object" && !Array.isArray(preferences)) {
         const importedPreferences = preferences as Record<string, unknown>;
         const importedTheme = importedPreferences.theme;
-        const importedModel = importedPreferences.model;
         if (importedTheme === "dark" || importedTheme === "light") setTheme(importedTheme);
-        if (typeof importedModel === "string" && availableModels.some((item) => item.id === importedModel)) setSelectedModel(importedModel);
       }
       window.alert("Импорт завершён. Диалогов: " + importedConversations.length + ", проектов: " + importedProjects.length + ". Совпадающие ID обновлены.");
       setSettingsOpen(false);
@@ -777,10 +749,10 @@ export default function App() {
         })}
         {visibleConversations.length === 0 && <div className="history-empty">{historyQuery ? "Ничего не найдено" : "Пока нет диалогов"}</div>}
       </div>
-      <div className="side-bottom"><div className="model-chip"><span className="pulse" /> {availableModels.find((item) => item.id === selectedModel)?.label || "DeepAi"}</div><div className="side-caption">Ваш интеллектуальный помощник</div><button className="settings-open" type="button" onClick={() => setSettingsOpen(true)}><User size={14}/> Настройки</button></div>
+      <div className="side-bottom"><div className="model-chip"><span className="pulse" /> Astra 6.3</div><div className="side-caption">Ваш интеллектуальный помощник</div><button className="settings-open" type="button" onClick={() => setSettingsOpen(true)}><User size={14}/> Настройки</button></div>
     </aside>
     <section className="workspace">
-      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span>{availableModels.length > 1 ? <select className="model-picker" aria-label="Выбрать модель" value={selectedModel} onChange={(event) => setSelectedModel(event.target.value)} disabled={busy}>{availableModels.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select> : <span>{availableModels[0]?.label || "DeepAi"}</span>}<span className="model-label">{availableModels.length > 1 ? "Выбор модели" : "ИИ-ассистент"}</span></div><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "Сервис готов"}</>}</div>{authRequired && <button className="logout" onClick={() => void logout()}>Выйти</button>}</header>
+      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span><span>Astra 6.3</span><span className="model-label">ИИ-ассистент</span></div><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "Сервис готов"}</>}</div>{authRequired && <button className="logout" onClick={() => void logout()}>Выйти</button>}</header>
       {menuOpen && <button className="menu-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
       <div className="conversation">
         {messages.length === 0 ? <div className="welcome">
@@ -797,7 +769,7 @@ export default function App() {
         <div className="settings-section"><h3>Внешний вид</h3><p>Обе темы сохраняют монохромный стиль DeepAi.</p><div className="settings-choice"><button type="button" className={theme === "dark" ? "selected" : ""} onClick={() => setTheme("dark")}>Тёмная тема</button><button type="button" className={theme === "light" ? "selected" : ""} onClick={() => setTheme("light")}>Светлая тема</button></div></div>
         <div className="settings-section"><h3>Данные и приватность</h3><p>Экспортируйте резервную копию диалогов, проектов, закреплений и темы в JSON или восстановите её на этом устройстве.</p><button className="settings-action" type="button" onClick={exportData}>Экспортировать мои данные</button><input ref={importInputRef} className="file-input" type="file" accept="application/json,.json" onChange={(event) => { void importData(event.target.files?.[0]); }} /><button className="settings-action" type="button" onClick={() => importInputRef.current?.click()}>Импортировать резервную копию JSON</button><p className="settings-warning">Импорт объединяет данные по ID и может заменить совпадающие диалоги или проекты. Очистка удаляет локальную копию истории и проектов на этом устройстве. Серверные данные аккаунта не удаляются.</p><button className="settings-danger" type="button" onClick={clearLocalHistory}>Очистить локальные данные</button></div>
         <div className="settings-section"><h3>Аккаунт</h3>{accountMode ? <><div className="settings-readonly">Электронная почта: {accountEmail || "Загрузка…"}</div><form className="account-password-form" onSubmit={changeAccountPassword}><label htmlFor="account-current-password">Текущий пароль</label><input id="account-current-password" type="password" autoComplete="current-password" minLength={10} maxLength={256} value={currentAccountPassword} onChange={(event) => setCurrentAccountPassword(event.target.value)} required /><label htmlFor="account-new-password">Новый пароль</label><input id="account-new-password" type="password" autoComplete="new-password" minLength={10} maxLength={256} value={newAccountPassword} onChange={(event) => setNewAccountPassword(event.target.value)} required /><button className="settings-action" type="submit" disabled={accountBusy || !currentAccountPassword || newAccountPassword.length < 10}>{accountBusy ? "Сохранение…" : "Изменить пароль"}</button>{accountMessage && <p className="settings-warning" role="status">{accountMessage}</p>}</form></> : <p>Используется общий пароль доступа, заданный владельцем сервиса.</p>}</div>
-        <div className="settings-section"><h3>Модель ИИ</h3><p>Модель задаётся серверной конфигурацией. Перед включением выбора будут проверены доступность и права API-провайдера.</p><div className="settings-readonly">Активная модель: {availableModels.find((item) => item.id === selectedModel)?.label || (status === "ready" ? "сервер подключён" : status === "needs-key" ? "требуется API-ключ" : "проверка подключения")}</div></div>
+        <div className="settings-section"><h3>Модель ИИ</h3><p>DeepAi работает только на Astra 6.3. Выбор других моделей отключён.</p><div className="settings-readonly">Активная модель: Astra 6.3 ({status === "ready" ? "сервер подключён" : status === "needs-key" ? "требуется API-ключ" : "проверка подключения"})</div></div>
       </section>
     </div>}
     {adminDialogOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAdminDialogOpen(false); }}>
