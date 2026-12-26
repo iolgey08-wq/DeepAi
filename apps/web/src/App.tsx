@@ -35,6 +35,17 @@ function loadLegacyMessages(): Message[] {
   } catch { return []; }
 }
 type ServiceStatus = "checking" | "ready" | "needs-key" | "offline";
+function conversationDateGroup(timestamp: number): string {
+  const date = new Date(timestamp);
+  const now = new Date();
+  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const difference = Math.round((today - day) / 86_400_000);
+  if (difference === 0) return "Сегодня";
+  if (difference === 1) return "Вчера";
+  if (difference < 7) return "На этой неделе";
+  return date.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: date.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
 const suggestions = ["Объясни сложную тему простыми словами", "Помоги написать и проверить код", "Составь план обучения на неделю"];
 
 export default function App() {
@@ -483,12 +494,16 @@ export default function App() {
       <div className="project-list"><button type="button" className={"project-link " + (!selectedProjectId ? "active" : "")} onClick={() => setSelectedProjectId(null)}>Все диалоги</button>{projects.map((project) => <div className="project-row" key={project.id}><button type="button" className={"project-link " + (selectedProjectId === project.id ? "active" : "")} onClick={() => setSelectedProjectId(project.id)}><Folder size={13}/><span>{project.name}</span></button><button type="button" className="project-action" onClick={() => renameProject(project.id)} aria-label="Переименовать проект"><Pencil size={12}/></button><button type="button" className="project-action" onClick={() => deleteProject(project.id)} aria-label="Удалить проект"><Trash2 size={12}/></button></div>)}</div>
       {selectedProjectId && <button type="button" className="add-to-project" onClick={moveActiveConversationToProject} disabled={!messages.length}>Переместить текущий чат в проект</button>}
       <div className="conversation-list">
-        {visibleConversations.map((conversation) => <div className="conversation-row" key={conversation.id}>
+        {visibleConversations.map((conversation, index) => {
+          const group = conversationDateGroup(conversation.updatedAt);
+          const previousGroup = index ? conversationDateGroup(visibleConversations[index - 1].updatedAt) : "";
+          return <React.Fragment key={conversation.id}>{group !== previousGroup && <div className="conversation-date-label">{group}</div>}<div className="conversation-row">
           <button className={"conversation-link " + (conversation.id === activeConversationId ? "active" : "")} onClick={() => { setTemporaryChat(false); setActiveConversationId(conversation.id); setMessages(conversation.messages); setMenuOpen(false); }}><span>{conversation.title}</span></button>
           <button className="conversation-action" onClick={() => renameConversation(conversation.id)} aria-label="Переименовать диалог"><Pencil size={12}/></button>
           <button className={"conversation-action " + (pinnedConversationIds.includes(conversation.id) ? "pinned" : "")} onClick={() => togglePinnedConversation(conversation.id)} aria-label={pinnedConversationIds.includes(conversation.id) ? "Открепить диалог" : "Закрепить диалог"}><Star size={13}/></button>
           <button className="conversation-action delete" onClick={() => void deleteConversation(conversation.id)} aria-label="Удалить диалог"><Trash2 size={13}/></button>
-        </div>)}
+        </div></React.Fragment>;
+        })}
         {visibleConversations.length === 0 && <div className="history-empty">{historyQuery ? "Ничего не найдено" : "Пока нет диалогов"}</div>}
       </div>
       <div className="side-bottom"><div className="model-chip"><span className="pulse" /> GPT-6.3 Astra</div><div className="side-caption">Ваш интеллектуальный помощник</div></div>
