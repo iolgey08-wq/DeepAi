@@ -20,7 +20,7 @@ export function createSessionToken(secret: string, now = Date.now()) {
 
 export function verifySessionToken(token: string, secret: string, now = Date.now()) {
   const [expiresAt, signature] = token.split(".");
-  if (!expiresAt || !signature || !/^\\d+$/.test(expiresAt) || Number(expiresAt) < now) return false;
+  if (!expiresAt || !signature || !/^\d+$/.test(expiresAt) || Number(expiresAt) < now) return false;
   return safeSignatureMatch(signature, sign(expiresAt, secret));
 }
 
@@ -33,7 +33,7 @@ export function createOwnerToken(secret: string, now = Date.now()) {
 
 export function verifyOwnerToken(token: string, secret: string, now = Date.now()) {
   const [ownerId, expiresAt, signature] = token.split(".");
-  if (!/^[a-f0-9]{32}$/.test(ownerId ?? "") || !expiresAt || !signature || !/^\\d+$/.test(expiresAt) || Number(expiresAt) < now) return null;
+  if (!/^[a-f0-9]{32}$/.test(ownerId ?? "") || !expiresAt || !signature || !/^\d+$/.test(expiresAt) || Number(expiresAt) < now) return null;
   const expected = sign(`owner:${ownerId}:${expiresAt}`, secret);
   return safeSignatureMatch(signature, expected) ? ownerId : null;
 }
