@@ -13,6 +13,7 @@ import { Pool } from "pg";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fitConversationToInputBudget, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
 import { BoundedCache } from "./bounded-cache.js";
+import { ConcurrencyGate } from "./concurrency-gate.js";
 import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
 const app = express();
@@ -143,7 +144,7 @@ function getUsage(req: express.Request) {
   }
   if (usageByIp.size > 10_000) {
     const oldestInactive = [...usageByIp.entries()].find(([candidateKey, candidate]) =>
-      (activeGenerations.get(candidateKey) ?? 0) === 0 &&
+      webConcurrency.getActive(candidateKey) === 0 &&
       candidate.reservedInputTokens === 0 &&
       candidate.reservedOutputTokens === 0
     );
@@ -165,30 +166,19 @@ function trackModelUsage(req: express.Request, inputTokens?: number, outputToken
   if (typeof outputTokens === "number" && Number.isFinite(outputTokens)) record.outputTokens += outputTokens;
 }
 
-const activeGenerations = new Map<string, number>();
-let activeGenerationTotal = 0;
+const webConcurrency = new ConcurrencyGate(limits.concurrent, limits.globalConcurrent);
 function limitConcurrentGenerations(req: express.Request, res: express.Response, next: express.NextFunction) {
   const key = req.ip || req.socket.remoteAddress || "unknown";
-  const active = activeGenerations.get(key) ?? 0;
-  if (active >= limits.concurrent) {
-    return res.status(429).json({ error: "Достигнут лимит одновременных генераций. Дождитесь завершения текущего ответа." });
+  const reservation = webConcurrency.acquire(key);
+  if (!reservation.ok) {
+    return res.status(reservation.reason === "per-key" ? 429 : 503).json({
+      error: reservation.reason === "per-key"
+        ? "Достигнут лимит одновременных генераций. Дождитесь завершения текущего ответа."
+        : "Сервер достиг общего лимита одновременных генераций. Попробуйте позже."
+    });
   }
-  if (activeGenerationTotal >= limits.globalConcurrent) {
-    return res.status(503).json({ error: "Сервер достиг общего лимита одновременных генераций. Попробуйте позже." });
-  }
-  activeGenerations.set(key, active + 1);
-  activeGenerationTotal += 1;
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    activeGenerationTotal = Math.max(0, activeGenerationTotal - 1);
-    const remaining = (activeGenerations.get(key) ?? 1) - 1;
-    if (remaining <= 0) activeGenerations.delete(key);
-    else activeGenerations.set(key, remaining);
-  };
-  res.once("finish", release);
-  res.once("close", release);
+  res.once("finish", reservation.release);
+  res.once("close", reservation.release);
   next();
 }
 
@@ -423,7 +413,7 @@ app.get("/api/usage", requireAccess, (req, res) => {
     reservedOutputTokens: record.reservedOutputTokens,
     remainingDailyInputTokens: Math.max(0, limits.dailyInputTokens - record.inputTokens - record.reservedInputTokens),
     remainingDailyOutputTokens: Math.max(0, limits.dailyOutputTokens - record.outputTokens - record.reservedOutputTokens),
-    activeGenerations: activeGenerations.get(currentUsageKey(req)) ?? 0,
+    activeGenerations: webConcurrency.getActive(currentUsageKey(req)),
     limits
   });
 });
