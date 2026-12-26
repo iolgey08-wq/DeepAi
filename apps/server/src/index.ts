@@ -15,6 +15,7 @@ import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fit
 import { BoundedCache } from "./bounded-cache.js";
 import { ConcurrencyGate } from "./concurrency-gate.js";
 import { createOwnerToken, createSessionToken, verifyOwnerToken, verifySessionToken } from "./session-security.js";
+import { loadModelRegistry } from "./model-registry.js";
 import { createAccountSessionToken, createAdminSessionToken, hashPassword, isValidEmail, normalizeEmail, verifyAccountSessionToken, getAccountSessionVersion, verifyAdminSessionToken, verifyAdminUnlockCode, verifyPassword } from "./account-security.js";
 import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
@@ -27,7 +28,12 @@ app.use((_req, res, next) => {
   next();
 });
 const port = Number(process.env.PORT ?? 3000);
-const model = process.env.OPENAI_MODEL || "gpt-6.3-astra";
+const modelRegistry = loadModelRegistry(
+  process.env.DEEPAI_MODEL_REGISTRY,
+  process.env.OPENAI_MODEL || "gpt-6.3-astra",
+  process.env.DEEPAI_DEFAULT_MODEL
+);
+const model = modelRegistry.activeModel.id;
 const reasoningEffort = z.enum(["low", "medium", "high", "xhigh", "max"]).catch("high").parse(process.env.OPENAI_REASONING_EFFORT);
 const apiKey = process.env.OPENAI_API_KEY;
 const openaiTimeoutMs = positiveInt(process.env.OPENAI_TIMEOUT_MS, 180_000);
@@ -840,6 +846,7 @@ app.post("/api/diagnostics/inference", requireAccess, inferenceDiagnosticsLimite
 app.get("/api/capabilities", requireAccess, (_req, res) => {
   res.json({
     model,
+    models: modelRegistry.models.map(({ id, label }) => ({ id, label, active: id === model })),
     reasoningEffort,
     streaming: true,
     context: { maxEstimatedInputTokens: limits.inputTokens, automaticallyDropsOldestMessages: true },
