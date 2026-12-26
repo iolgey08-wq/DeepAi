@@ -23,7 +23,7 @@ export const assistantInstructions = [
   "Use only tools actually available in the current environment. If an action requires external credentials, permissions, billing, or deployment approval that is not available, explain the blocker and prepare everything that can safely be prepared. Never imply that work continues in the background after the current execution ends.",
   "RESPONSE QUALITY",
   "Answer the user's request fully. Avoid filler, repetitive disclaimers, and unnecessary follow-up questions. End with a concrete next step only when it is genuinely useful."
-].join("\\n");
+].join("\n");
 
 export function estimateInputTokens(messages: DeepAiMessage[], instructions = assistantInstructions): number {
   // A deliberately conservative UTF-8 byte estimate, not the model tokenizer's exact count.
@@ -50,5 +50,5 @@ export function toResponsesInput(messages: DeepAiMessage[]) {
 export function getAssistantInstructions(customPrompt?: string): string {
   const override = customPrompt?.trim();
   if (!override) return assistantInstructions;
-  return `${assistantInstructions}\\n\\nADDITIONAL OPERATOR GUIDANCE\\n${override.slice(0, 8000)}`;
+  return `${assistantInstructions}\n\nADDITIONAL OPERATOR GUIDANCE\n${override.slice(0, 8000)}`;
 }
