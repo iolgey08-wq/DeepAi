@@ -582,11 +582,12 @@ export default function App() {
       .then((data) => {
         if (cancelled || !data?.persistent) return;
         if (data.theme === "dark" || data.theme === "light") setTheme(data.theme);
+        if (data.model && availableModels.some((item) => item.id === data.model)) setSelectedModel(data.model);
       })
       .catch(() => undefined)
       .finally(() => { if (!cancelled) preferencesLoaded.current = true; });
     return () => { cancelled = true; };
-  }, [authChecking, authRequired, authenticated]);
+  }, [authChecking, authRequired, authenticated, availableModels]);
 
   useEffect(() => {
     if (!preferencesLoaded.current || (authRequired && !authenticated)) return;
@@ -594,11 +595,11 @@ export default function App() {
       void fetch("/api/preferences", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ theme })
+        body: JSON.stringify({ theme, ...(selectedModel ? { model: selectedModel } : {}) })
       }).catch(() => undefined);
     }, 500);
     return () => clearTimeout(timer);
-  }, [theme, authRequired, authenticated]);
+  }, [theme, selectedModel, authRequired, authenticated]);
 
 
   function exportData() {
