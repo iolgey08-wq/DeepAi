@@ -221,13 +221,16 @@ app.post("/api/chat/stream", async (req, res) => {
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders();
 
+  const abortController = new AbortController();
+  res.on("close", () => abortController.abort());
   try {
     const stream = await openai.responses.create({
       model,
       reasoning: { effort: "high" },
       instructions: assistantInstructions,
       input: toResponsesInput(parsed.data.messages),
-      stream: true
+      stream: true,
+      signal: abortController.signal
     });
     for await (const event of stream) {
       if (res.destroyed) break;
