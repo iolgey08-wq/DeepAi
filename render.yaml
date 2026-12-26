@@ -19,6 +19,10 @@ services:
         generateValue: true
       - key: OPENAI_API_KEY
         sync: false
+      - key: IMAGE_GENERATION_API_KEY
+        sync: false
+      - key: IMAGE_GENERATION_BASE_URL
+        sync: false
       - key: OPENAI_REASONING_EFFORT
         value: high
       - key: OPENAI_TIMEOUT_MS
