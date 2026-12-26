@@ -7,6 +7,7 @@ import remarkGfm from "remark-gfm";
 type Message = { role: "user" | "assistant"; content: string };
 type Conversation = { id: string; title: string; updatedAt: number; messages: Message[] };
 type UsageStats = { dateUtc: string; requests: number; inputTokens: number; outputTokens: number; activeGenerations: number; limits: { perDay: number; inputTokens: number; outputTokens: number } };
+type AdminOverview = { model: string; reasoningEffort: string; service: { apiConfigured: boolean; databaseConfigured: boolean; telegramConfigured: boolean }; limits: Record<string, number>; adminSessionSeconds: number };
 
 function isMessage(value: unknown): value is Message {
   if (value === null || typeof value !== "object") return false;
@@ -52,6 +53,11 @@ export default function App() {
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [usage, setUsage] = useState<UsageStats | null>(null);
+  const [adminDialogOpen, setAdminDialogOpen] = useState(false);
+  const [adminCode, setAdminCode] = useState("");
+  const [adminError, setAdminError] = useState("");
+  const [adminOverview, setAdminOverview] = useState<AdminOverview | null>(null);
+  const [adminLoading, setAdminLoading] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const historyLoaded = useRef(false);
@@ -113,6 +119,56 @@ export default function App() {
       });
     return () => { cancelled = true; };
   }, [authChecking, authRequired, authenticated, activeConversationId]);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        setAdminDialogOpen(true);
+        setAdminError("");
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/admin/status").then((response) => response.ok ? response.json() : null)
+      .then(async (data: { authenticated?: boolean } | null) => {
+        if (!data?.authenticated) return;
+        const response = await fetch("/api/admin/overview");
+        if (response.ok) setAdminOverview(await response.json() as AdminOverview);
+      }).catch(() => undefined);
+  }, []);
+
+  async function unlockAdmin(event: FormEvent) {
+    event.preventDefault();
+    setAdminLoading(true);
+    setAdminError("");
+    try {
+      const response = await fetch("/api/admin/unlock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: adminCode })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Не удалось открыть панель");
+      const overviewResponse = await fetch("/api/admin/overview");
+      if (!overviewResponse.ok) throw new Error("Не удалось загрузить данные панели");
+      setAdminOverview(await overviewResponse.json() as AdminOverview);
+      setAdminCode("");
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : "Ошибка доступа");
+    } finally {
+      setAdminLoading(false);
+    }
+  }
+
+  async function lockAdmin() {
+    await fetch("/api/admin/lock", { method: "POST" }).catch(() => undefined);
+    setAdminOverview(null);
+    setAdminDialogOpen(false);
+  }
 
   useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, busy]);
   useEffect(() => {
@@ -250,6 +306,31 @@ export default function App() {
       {authError && <div className="auth-error">{authError}</div>}
       <button type="submit" disabled={!password.trim()}>Войти</button>
     </form>
+    {adminDialogOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAdminDialogOpen(false); }}>
+      <section className="admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-title">
+        <div className="admin-dialog-head"><div><div className="admin-kicker">ЗАКРЫТЫЙ РАЗДЕЛ</div><h2 id="admin-title">Администрирование DeepAi</h2></div><button className="admin-close" onClick={() => setAdminDialogOpen(false)} aria-label="Закрыть">×</button></div>
+        {adminOverview ? <>
+          <div className="admin-status-line"><span className="admin-status-dot" /> Административная сессия активна · 30 минут</div>
+          <div className="admin-grid">
+            <div className="admin-stat"><span>Основная модель</span><strong>{adminOverview.model}</strong></div>
+            <div className="admin-stat"><span>Рассуждения</span><strong>{adminOverview.reasoningEffort}</strong></div>
+            <div className="admin-stat"><span>API модели</span><strong>{adminOverview.service.apiConfigured ? "Подключён" : "Не настроен"}</strong></div>
+            <div className="admin-stat"><span>PostgreSQL</span><strong>{adminOverview.service.databaseConfigured ? "Подключена" : "Не подключена"}</strong></div>
+            <div className="admin-stat"><span>Telegram</span><strong>{adminOverview.service.telegramConfigured ? "Подключён" : "Не настроен"}</strong></div>
+            <div className="admin-stat"><span>Запросов в минуту</span><strong>{adminOverview.limits.requestsPerMinute}</strong></div>
+            <div className="admin-stat"><span>Запросов в день</span><strong>{adminOverview.limits.requestsPerDay}</strong></div>
+            <div className="admin-stat"><span>Глобальные генерации</span><strong>{adminOverview.limits.concurrentGlobal}</strong></div>
+          </div>
+          <p className="admin-note">Это первый экран администрирования. Управление пользователями, тарифами, платежами, моделями и системными настройками будет добавляться следующими этапами.</p>
+          <button className="admin-lock" onClick={() => void lockAdmin()}>Завершить сеанс администратора</button>
+        </> : <form className="admin-unlock-form" onSubmit={(event) => void unlockAdmin(event)}>
+          <p>Введите секретный код администратора. Проверка выполняется сервером; код не сохраняется в браузере.</p>
+          <input type="password" autoComplete="off" value={adminCode} onChange={(event) => setAdminCode(event.target.value)} placeholder="Код доступа" required />
+          {adminError && <div className="auth-error">{adminError}</div>}
+          <button type="submit" disabled={!adminCode.trim() || adminLoading}>{adminLoading ? "Проверка…" : "Открыть панель"}</button>
+        </form>}
+      </section>
+    </div>}
   </main>;
 
   return <main className="shell">
