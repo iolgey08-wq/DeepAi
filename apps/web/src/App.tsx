@@ -115,12 +115,16 @@ export default function App() {
         if (cancelled) return;
         const remote = (data.conversations ?? []).filter((item) => typeof item.id === "string" && Array.isArray(item.messages));
         if (remote.length) {
-          const mapped = remote.map((item) => ({
-            id: item.id,
-            title: item.messages.find((message) => message.role === "user")?.content.slice(0, 38) || "Новый чат",
-            updatedAt: Number(item.updatedAt) || Date.now(),
-            messages: item.messages
-          })).sort((a, b) => b.updatedAt - a.updatedAt);
+          const mapped = remote.map((item) => {
+            const local = conversations.find((conversation) => conversation.id === item.id);
+            return {
+              id: item.id,
+              title: local?.title || item.messages.find((message) => message.role === "user")?.content.slice(0, 38) || "Новый чат",
+              updatedAt: Number(item.updatedAt) || local?.updatedAt || Date.now(),
+              messages: item.messages,
+              ...(local?.projectId ? { projectId: local.projectId } : {})
+            };
+          }).sort((a, b) => b.updatedAt - a.updatedAt);
           setConversations(mapped);
           const active = mapped.find((item) => item.id === activeConversationId);
           if (active) setMessages(active.messages);
