@@ -97,7 +97,7 @@ export function createAccountSessionToken(userId: string, secret: string, now = 
 export function getAccountSessionVersion(token: string, secret: string, now = Date.now()) {
   const [userId, expiresAt, versionText, signature, extra] = token.split(".");
   if (!userId || !expiresAt || !versionText || !signature || extra !== undefined ||
-      !/^[0-9a-f-]{36}$/i.test(userId) || !/^\\d+$/.test(expiresAt) || !/^\\d+$/.test(versionText)) return null;
+      !/^[0-9a-f-]{36}$/i.test(userId) || !/^\d+$/.test(expiresAt) || !/^\d+$/.test(versionText)) return null;
   const expiry = Number(expiresAt);
   const version = Number(versionText);
   if (!Number.isSafeInteger(expiry) || expiry < now || expiry > now + 7 * 24 * 60 * 60_000 + 5_000 ||
