@@ -54,7 +54,8 @@ export default function App() {
     </aside>
     <section className="workspace">
       <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span> GPT-6.3 Astra <span className="model-label">Мощная модель</span></div><div className="connection">{online === false ? <><WifiOff size={14}/> Нет связи</> : <><Wifi size={14}/> {online === null ? "Проверка" : "Сервис готов"}</>}</div></header>
-      {menuOpen && <button className="menu-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}\n      <div className="conversation">
+      {menuOpen && <button className="menu-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
+      <div className="conversation">
         {messages.length === 0 ? <div className="welcome">
           <div className="hero-orb"><Sparkles size={29} /></div>
           <div className="eyebrow">ВАШ ИИ-АССИСТЕНТ</div>
