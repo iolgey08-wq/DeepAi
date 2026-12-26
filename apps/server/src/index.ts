@@ -51,13 +51,13 @@ function nonNegativeInt(value: string | undefined, fallback: number) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
-function logRequestError(scope: string, error: unknown, requestId: string) {
+function logRequestError(scope: string, error: unknown, requestId: string, level: "error" | "warn" = "error") {
   const candidate = error instanceof Error ? error : new Error("Unknown error");
   const status = typeof error === "object" && error !== null && "status" in error
     ? Number((error as { status?: unknown }).status)
     : undefined;
   console.error(JSON.stringify({
-    level: "error",
+    level,
     scope,
     requestId,
     errorName: candidate.name.slice(0, 80),
@@ -257,7 +257,7 @@ app.get("/api/conversations", requireAccess, async (req, res) => {
         updatedAt: new Date(row.updated_at).getTime()
       })) });
     } catch (error) {
-      console.error("Could not load web conversations:", error);
+      logRequestError("web_history.load", error, res.locals.requestId);
     }
   }
   const conversations = [...webHistory.entries()]
@@ -290,7 +290,7 @@ app.put("/api/conversations/:id", requireAccess, async (req, res) => {
         ["web", `${webOwnerKey(req)}:%`]
       );
     } catch (error) {
-      console.error("Could not persist web conversation:", error);
+      logRequestError("web_history.save", error, res.locals.requestId);
       return res.status(503).json({ error: "Не удалось сохранить диалог в базе данных" });
     }
   } else if (!cacheWebHistory(key, parsed.data.messages)) {
@@ -307,7 +307,7 @@ app.delete("/api/conversations/:id", requireAccess, async (req, res) => {
     try {
       await database.query("DELETE FROM deepai_conversations WHERE channel = $1 AND conversation_id = $2", ["web", key]);
     } catch (error) {
-      console.error("Could not delete web conversation:", error);
+      logRequestError("web_history.delete", error, res.locals.requestId);
       return res.status(503).json({ error: "Не удалось удалить диалог из базы данных" });
     }
   }
@@ -347,7 +347,7 @@ const databaseReady = database
         PRIMARY KEY (channel, conversation_id)
       )
     `).then(() => true).catch((error) => {
-      console.error("Persistent storage initialization failed; using in-memory history:", error);
+      logRequestError("database.initialize", error, "system");
       return false;
     })
   : Promise.resolve(false);
@@ -362,7 +362,7 @@ async function loadTelegramHistory(key: string) {
       const parsed = z.array(messageSchema).safeParse(result.rows[0]?.messages ?? []);
       return parsed.success ? parsed.data : [];
     } catch (error) {
-      console.error("Could not load persisted Telegram history; using memory:", error);
+      logRequestError("telegram_history.load", error, "system");
     }
   }
   return telegramHistory.get(key) ?? [];
@@ -380,7 +380,7 @@ async function saveTelegramHistory(key: string, messages: Array<{ role: "user" |
         ["telegram", key, JSON.stringify(messages)]
       );
     } catch (error) {
-      console.error("Could not persist Telegram history; keeping it in memory:", error);
+      logRequestError("telegram_history.save", error, "system");
     }
   }
 }
@@ -394,7 +394,7 @@ async function clearTelegramHistory(key: string) {
         ["telegram", key]
       );
     } catch (error) {
-      console.error("Could not clear persisted Telegram history:", error);
+      logRequestError("telegram_history.clear", error, "system");
     }
   }
 }
@@ -537,7 +537,7 @@ async function prepareResponsesInput(messages: AssistantRequestMessage[], signal
       try {
         await openai.files.delete(id);
       } catch (error) {
-        console.warn("Could not delete temporary video file:", error);
+        logRequestError("video_file.cleanup", error, "system", "warn");
       }
     }));
   };
@@ -767,7 +767,7 @@ if (telegramToken) {
         reservation.release();
       }
     } catch (error) {
-      console.error("Telegram request failed:", error);
+      logRequestError("telegram.request", error, "system");
       await ctx.reply("Сейчас не удалось получить ответ. Попробуй немного позже.");
     } finally {
       const currentQuota = telegramQuotas.get(historyKey);
@@ -784,7 +784,7 @@ if (telegramToken) {
       await bot.handleUpdate(req.body);
       res.sendStatus(200);
     } catch (error) {
-      console.error("Telegram webhook failed:", error);
+      logRequestError("telegram.webhook", error, res.locals.requestId);
       res.sendStatus(500);
     }
   });
@@ -816,13 +816,13 @@ async function shutdown(signal: string) {
       if (database) await database.end();
       clearTimeout(forceExit);
       if (error) {
-        console.error("HTTP server shutdown failed:", error);
+        logRequestError("server.http_shutdown", error, "system");
         process.exit(1);
       }
       console.log("DeepAi shutdown completed");
       process.exit(0);
     } catch (shutdownError) {
-      console.error("DeepAi resource cleanup failed:", shutdownError);
+      logRequestError("server.resource_cleanup", shutdownError, "system");
       process.exit(1);
     }
   });
