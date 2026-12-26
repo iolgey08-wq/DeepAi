@@ -15,3 +15,5 @@
 .conversation-link:hover{background:#ffffff09;color:#e5e2f4}.conversation-link.active{background:#8b6cf21c;border-color:#8b6cf233;color:#ded4ff}
 .sidebar{min-height:0}.side-bottom{margin-top:auto}
 .send.stop{background:#b94f6a}
+
+.usage-note { margin-top: 6px; color: #8b8b96; font-size: 11px; line-height: 1.4; text-align: center; }
