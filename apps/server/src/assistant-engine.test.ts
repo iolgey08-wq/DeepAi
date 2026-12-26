@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assistantInstructions, estimateInputTokens, getAssistantInstructions, getAssistantTools, toResponsesInput } from "./assistant-engine.js";
+import { assistantInstructions, calculateDailyTokenBudget, estimateInputTokens, getAssistantInstructions, getAssistantTools, toResponsesInput } from "./assistant-engine.js";
 
 test("assistant instructions use real section line breaks", () => {
   assert.match(assistantInstructions, /IDENTITY\n/);
@@ -135,3 +135,26 @@ test("audio and video payload sizes contribute to context estimation", () => {
   assert.ok(largeAudio > shortAudio);
   assert.ok(largeVideo > shortVideo);
 });
+
+test("daily token budgets reserve requested input and output tokens", () => {
+  const { calculateDailyTokenBudget } = requireBudgetHelper();
+  assert.deepEqual(calculateDailyTokenBudget({
+    inputUsed: 200, outputUsed: 100, estimatedInput: 300,
+    dailyInputLimit: 1000, dailyOutputLimit: 500, requestOutputLimit: 400
+  }), {
+    allowed: true, outputTokens: 400,
+    remainingInputTokens: 800, remainingOutputTokens: 400
+  });
+  assert.equal(calculateDailyTokenBudget({
+    inputUsed: 800, outputUsed: 100, estimatedInput: 201,
+    dailyInputLimit: 1000, dailyOutputLimit: 500, requestOutputLimit: 400
+  }).allowed, false);
+  assert.equal(calculateDailyTokenBudget({
+    inputUsed: 0, outputUsed: 500, estimatedInput: 1,
+    dailyInputLimit: 1000, dailyOutputLimit: 500, requestOutputLimit: 400
+  }).allowed, false);
+});
+
+function requireBudgetHelper() {
+  return { calculateDailyTokenBudget };
+}
