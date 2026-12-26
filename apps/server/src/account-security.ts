@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 
 function deriveKey(password: string, salt: Buffer) {
   return new Promise<Buffer>((resolve, reject) => {
@@ -67,3 +67,21 @@ export function hashSessionToken(token: string) {
   return token.length === 0 ? "" : createHash("sha256").update(token).digest("hex");
 }
 
+
+const ADMIN_SESSION_LIFETIME_MS = 30 * 60_000;
+
+export function createAdminSessionToken(secret: string, now = Date.now()) {
+  const expiresAt = String(now + ADMIN_SESSION_LIFETIME_MS);
+  const signature = createHmac("sha256", secret).update(`admin:${expiresAt}`).digest("base64url");
+  return `${expiresAt}.${signature}`;
+}
+
+export function verifyAdminSessionToken(token: string, secret: string, now = Date.now()) {
+  const [expiresAt, signature, extra] = token.split(".");
+  if (!expiresAt || !signature || extra !== undefined || !/^\\d+$/.test(expiresAt)) return false;
+  const expiry = Number(expiresAt);
+  if (!Number.isSafeInteger(expiry) || expiry < now || expiry > now + ADMIN_SESSION_LIFETIME_MS + 5_000) return false;
+  const expected = createHmac("sha256", secret).update(`admin:${expiresAt}`).digest();
+  const actual = Buffer.from(signature, "base64url");
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
