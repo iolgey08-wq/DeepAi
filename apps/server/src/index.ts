@@ -44,6 +44,7 @@ if (process.env.NODE_ENV === "production" && (!configuredSessionSecret || config
   throw new Error("SESSION_SECRET must contain at least 32 characters in production");
 }
 const sessionSecret = configuredSessionSecret || randomBytes(32).toString("hex");
+const sessionSigningSecret = `${sessionSecret}:${accessPassword ?? ""}`;
 
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
@@ -88,7 +89,7 @@ function getSessionToken(req: express.Request) {
 }
 
 function isAuthenticated(req: express.Request) {
-  return !accessPassword || verifySessionToken(getSessionToken(req), sessionSecret);
+  return !accessPassword || verifySessionToken(getSessionToken(req), sessionSigningSecret);
 }
 
 function getOwnerId(req: express.Request) {
@@ -129,7 +130,7 @@ app.post("/api/auth/login", express.json({ limit: "16kb" }), loginLimiter, (req,
   const valid = provided.length === expected.length && timingSafeEqual(provided, expected);
   if (!valid) return res.status(401).json({ error: "Неверный пароль" });
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  const sessionCookie = `deepai_session=${createSessionToken(sessionSecret)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`;
+  const sessionCookie = `deepai_session=${createSessionToken(sessionSigningSecret)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`;
   const cookies = [sessionCookie];
   if (!getOwnerId(req)) cookies.push(createOwnerCookie());
   res.setHeader("Set-Cookie", cookies);
