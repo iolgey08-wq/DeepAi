@@ -30,7 +30,7 @@ export function estimateInputTokens(messages: DeepAiMessage[], instructions = as
   // A deliberately conservative UTF-8 byte estimate, not the model tokenizer's exact count.
   const textOnly = messages.map(({ role, content }) => ({ role, content }));
   const textBytes = Buffer.byteLength(JSON.stringify(textOnly), "utf8") + Buffer.byteLength(instructions, "utf8");
-  const imageAllowance = messages.reduce((total, message) => total + (message.images?.length ?? 0) * 2048, 0);
+  const imageAllowance = messages.reduce((total, message) => total + (message.images ?? []).reduce((sum, image) => sum + Math.ceil(image.length / 1_398_102) * 4096, 0), 0);
   const fileAllowance = messages.reduce((total, message) => total + (message.files ?? []).reduce((sum, file) => sum + Math.ceil(file.data.length / 1_398_102) * 4096, 0), 0);
   return Math.ceil(textBytes / 3) + imageAllowance + fileAllowance;
 }
