@@ -7,12 +7,18 @@ import remarkGfm from "remark-gfm";
 type Message = { role: "user" | "assistant"; content: string };
 type Conversation = { id: string; title: string; updatedAt: number; messages: Message[] };
 
+function isMessage(value: unknown): value is Message {
+  if (value === null || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (candidate.role === "user" || candidate.role === "assistant") && typeof candidate.content === "string";
+}
+
 function loadConversations(): Conversation[] {
   try {
     const raw = localStorage.getItem("deepai-conversations");
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is Conversation => item !== null && typeof item === "object" && typeof item.id === "string" && typeof item.title === "string" && typeof item.updatedAt === "number" && Array.isArray(item.messages) && item.messages.every((message) => message !== null && typeof message === "object" && (message.role === "user" || message.role === "assistant") && typeof message.content === "string")).slice(0, 30);
+    return parsed.filter((item): item is Conversation => item !== null && typeof item === "object" && typeof item.id === "string" && typeof item.title === "string" && typeof item.updatedAt === "number" && Array.isArray(item.messages) && item.messages.every(isMessage)).slice(0, 30);
   } catch { return []; }
 }
 
@@ -21,7 +27,7 @@ function loadLegacyMessages(): Message[] {
     const raw = localStorage.getItem("deepai-chat-history");
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is Message => item !== null && typeof item === "object" && (item.role === "user" || item.role === "assistant") && typeof item.content === "string").slice(-100);
+    return parsed.filter(isMessage).slice(-100);
   } catch { return []; }
 }
 type ServiceStatus = "checking" | "ready" | "needs-key" | "offline";
