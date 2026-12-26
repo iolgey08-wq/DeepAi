@@ -29,8 +29,23 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<ServiceStatus>("checking");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [password, setPassword] = useState("");
+  const [authError, setAuthError] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    fetch("/api/auth/status")
+      .then((response) => response.json())
+      .then((data: { required: boolean; authenticated: boolean }) => {
+        setAuthRequired(data.required);
+        setAuthenticated(data.authenticated);
+      })
+      .catch(() => setAuthRequired(false))
+      .finally(() => setAuthChecking(false));
+  }, []);
   useEffect(() => {
     fetch("/api/health").then(async (r) => {
       if (!r.ok) return setStatus("offline");
@@ -97,10 +112,45 @@ export default function App() {
     }
   }
 
+  async function login(event: FormEvent) {
+    event.preventDefault();
+    setAuthError("");
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Не удалось войти");
+      setAuthenticated(true);
+      setPassword("");
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Ошибка входа");
+    }
+  }
+
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    setAuthenticated(false);
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     void send();
   }
+
+  if (authChecking) return <main className="auth-screen"><div className="auth-card">Подключение к DeepAi…</div></main>;
+  if (authRequired && !authenticated) return <main className="auth-screen">
+    <form className="auth-card" onSubmit={login}>
+      <div className="brand-mark"><Sparkles size={22} /></div>
+      <h1>Добро пожаловать в DeepAi</h1>
+      <p>Введите пароль доступа, чтобы продолжить.</p>
+      <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Пароль доступа" required />
+      {authError && <div className="auth-error">{authError}</div>}
+      <button type="submit" disabled={!password.trim()}>Войти</button>
+    </form>
+  </main>;
 
   return <main className="shell">
     <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
@@ -109,7 +159,7 @@ export default function App() {
       <div className="side-bottom"><div className="model-chip"><span className="pulse" /> GPT-6.3 Astra</div><div className="side-caption">Ваш интеллектуальный помощник</div></div>
     </aside>
     <section className="workspace">
-      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span> GPT-6.3 Astra <span className="model-label">Мощная модель</span></div><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "Сервис готов"}</>}</div></header>
+      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span> GPT-6.3 Astra <span className="model-label">Мощная модель</span></div><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "Сервис готов"}</>}</div>{authRequired && <button className="logout" onClick={() => void logout()}>Выйти</button>}</header>
       {menuOpen && <button className="menu-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
       <div className="conversation">
         {messages.length === 0 ? <div className="welcome">
