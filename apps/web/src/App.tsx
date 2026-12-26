@@ -65,6 +65,9 @@ const suggestions = ["Объясни сложную тему простыми с
 export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>(loadConversations);
   const [historyQuery, setHistoryQuery] = useState("");
+  const [conversationSearchOpen, setConversationSearchOpen] = useState(false);
+  const [conversationSearchQuery, setConversationSearchQuery] = useState("");
+  const [conversationSearchIndex, setConversationSearchIndex] = useState(-1);
   const [projects, setProjects] = useState<Project[]>(() => { try { const raw = localStorage.getItem("deepai-projects"); const parsed: unknown = raw ? JSON.parse(raw) : []; return Array.isArray(parsed) ? parsed.filter((item): item is Project => item && typeof item.id === "string" && typeof item.name === "string" && typeof item.createdAt === "number") : []; } catch { return []; } });
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [temporaryChat, setTemporaryChat] = useState(false);
@@ -112,6 +115,8 @@ export default function App() {
   const [imageError, setImageError] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const historySearchRef = useRef<HTMLInputElement>(null);
+  const conversationSearchRef = useRef<HTMLInputElement>(null);
+  const messageRefs = useRef<Map<number, HTMLElement>>(new Map());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
@@ -220,6 +225,7 @@ export default function App() {
         if (imageDialogOpen && !imageBusy) setImageDialogOpen(false);
         else if (settingsOpen) setSettingsOpen(false);
         else if (adminDialogOpen) setAdminDialogOpen(false);
+        else if (conversationSearchOpen) setConversationSearchOpen(false);
         else if (menuOpen) setMenuOpen(false);
         return;
       }
@@ -236,7 +242,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
-  }, [imageDialogOpen, imageBusy, settingsOpen, adminDialogOpen, menuOpen]);
+  }, [imageDialogOpen, imageBusy, settingsOpen, adminDialogOpen, conversationSearchOpen, menuOpen]);
 
   useEffect(() => {
     fetch("/api/admin/status").then((response) => response.ok ? response.json() : null)
@@ -304,6 +310,22 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [projects, authRequired, authenticated]);
   useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, busy]);
+  const normalizedConversationQuery = conversationSearchQuery.trim().toLocaleLowerCase();
+  const conversationMatches = normalizedConversationQuery
+    ? messages.reduce<number[]>((matches, message, index) => {
+        if (message.content.toLocaleLowerCase().includes(normalizedConversationQuery)) matches.push(index);
+        return matches;
+      }, [])
+    : [];
+  useEffect(() => {
+    if (!normalizedConversationQuery) {
+      setConversationSearchIndex(-1);
+      return;
+    }
+    const firstMatch = messages.findIndex((message) => message.content.toLocaleLowerCase().includes(normalizedConversationQuery));
+    setConversationSearchIndex(firstMatch);
+    if (firstMatch >= 0) messageRefs.current.get(firstMatch)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [normalizedConversationQuery, messages]);
   useEffect(() => {
     if (temporaryChat) return;
     setConversations((current) => {
@@ -770,6 +792,15 @@ export default function App() {
     setImageError("");
   }
 
+  function navigateConversationSearch(direction: number) {
+    if (!conversationMatches.length) return;
+    const currentPosition = conversationMatches.indexOf(conversationSearchIndex);
+    const nextPosition = (currentPosition + direction + conversationMatches.length) % conversationMatches.length;
+    const nextMessageIndex = conversationMatches[nextPosition];
+    setConversationSearchIndex(nextMessageIndex);
+    messageRefs.current.get(nextMessageIndex)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     void send();
@@ -820,14 +851,15 @@ export default function App() {
       <div className="side-bottom"><div className="model-chip"><span className="pulse" /> Astra 6.3</div><div className="side-caption">Ваш интеллектуальный помощник</div><button className="settings-open" type="button" onClick={() => setSettingsOpen(true)}><User size={14}/> Настройки</button></div>
     </aside>
     <section className="workspace">
-      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} aria-expanded={menuOpen} aria-controls="deepai-sidebar" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span><span>Astra 6.3</span><span className="model-label">ИИ-ассистент</span></div><div className="topbar-actions"><button className="export-chat" type="button" onClick={exportCurrentConversation} disabled={!messages.length} title="Скачать текущий диалог в Markdown"><Download size={14}/> Экспорт</button><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "Сервис готов"}</>}</div></div>{authRequired && <button className="logout" onClick={() => void logout()}>Выйти</button>}</header>
+      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} aria-expanded={menuOpen} aria-controls="deepai-sidebar" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span><span>Astra 6.3</span><span className="model-label">ИИ-ассистент</span></div><div className="topbar-actions"><button className="export-chat" type="button" onClick={() => { setConversationSearchOpen((value) => !value); setConversationSearchQuery(""); }} disabled={!messages.length} title="Поиск в текущем диалоге" aria-label="Поиск в текущем диалоге"><Search size={14}/> Найти</button><button className="export-chat" type="button" onClick={exportCurrentConversation} disabled={!messages.length} title="Скачать текущий диалог в Markdown"><Download size={14}/> Экспорт</button><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "Сервис готов"}</>}</div></div>{authRequired && <button className="logout" onClick={() => void logout()}>Выйти</button>}</header>
+      {conversationSearchOpen && <div className="conversation-search-bar"><Search size={15}/><input ref={conversationSearchRef} value={conversationSearchQuery} onChange={(event) => setConversationSearchQuery(event.target.value)} placeholder="Найти в текущем диалоге" aria-label="Поиск в текущем диалоге"/><span className="conversation-search-count">{conversationMatches.length ? `${Math.max(0, conversationMatches.indexOf(conversationSearchIndex) + 1)}/${conversationMatches.length}` : "0/0"}</span><button type="button" onClick={() => navigateConversationSearch(-1)} disabled={!conversationMatches.length} aria-label="Предыдущее совпадение">↑</button><button type="button" onClick={() => navigateConversationSearch(1)} disabled={!conversationMatches.length} aria-label="Следующее совпадение">↓</button><button type="button" onClick={() => setConversationSearchOpen(false)} aria-label="Закрыть поиск"><X size={14}/></button></div>}
       {menuOpen && <button className="menu-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
       <div className="conversation">
         {messages.length === 0 ? <div className="welcome">
           <div className="hero-orb"><span className="hero-glyph" aria-hidden="true" /></div>
           <h1 className="welcome-title">привет! что делаем?</h1>
           <div className="suggestions">{suggestions.map((item) => <button key={item} onClick={() => void send(item)}>{item}<span>↗</span></button>)}</div>
-        </div> : <div className="messages" role="log" aria-live="polite" aria-relevant="additions text">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div>{message.files?.map((file) => <div className="message-attachment" key={file.filename}><FileText size={14}/><span>{file.filename}</span></div>)}{message.images?.map((src, imageIndex) => <img className="message-image" key={imageIndex} src={src} alt="Прикреплённое изображение" />)}<div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>{message.content && <div className="message-actions">{message.role === "assistant" && <button type="button" onClick={() => void copyMessage(message.content)}><Copy size={13}/> Копировать</button>}{message.role === "user" && <button type="button" disabled={busy} onClick={() => editUserMessage(index)}><Pencil size={13}/> Изменить</button>}<button type="button" disabled={busy} onClick={() => branchFromMessage(index)}><GitBranch size={13}/> Создать ветку</button>{message.role === "assistant" && index === messages.length - 1 && !busy && <button type="button" onClick={() => void send("", true)}><RefreshCw size={13}/> Повторить</button>}</div>}</div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
+        </div> : <div className="messages" role="log" aria-live="polite" aria-relevant="additions text">{messages.map((message, index) => <article ref={(element) => { if (element) messageRefs.current.set(index, element); else messageRefs.current.delete(index); }} className={`message ${message.role} ${conversationSearchIndex === index ? "search-active" : conversationMatches.includes(index) ? "search-match" : ""}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div>{message.files?.map((file) => <div className="message-attachment" key={file.filename}><FileText size={14}/><span>{file.filename}</span></div>)}{message.images?.map((src, imageIndex) => <img className="message-image" key={imageIndex} src={src} alt="Прикреплённое изображение" />)}<div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>{message.content && <div className="message-actions">{message.role === "assistant" && <button type="button" onClick={() => void copyMessage(message.content)}><Copy size={13}/> Копировать</button>}{message.role === "user" && <button type="button" disabled={busy} onClick={() => editUserMessage(index)}><Pencil size={13}/> Изменить</button>}<button type="button" disabled={busy} onClick={() => branchFromMessage(index)}><GitBranch size={13}/> Создать ветку</button>{message.role === "assistant" && index === messages.length - 1 && !busy && <button type="button" onClick={() => void send("", true)}><RefreshCw size={13}/> Повторить</button>}</div>}</div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
       </div>
       <footer className="composer-wrap">{(toolCapabilities.webSearch || toolCapabilities.codeInterpreter) && <div className="tool-toggles" aria-label="Инструменты для этого запроса">{toolCapabilities.webSearch && <button type="button" className={webSearchEnabled ? "active" : ""} aria-pressed={webSearchEnabled} onClick={() => setWebSearchEnabled((value) => !value)} disabled={busy}><Globe size={14}/> Поиск в интернете</button>}{toolCapabilities.codeInterpreter && <button type="button" className={codeInterpreterEnabled ? "active" : ""} aria-pressed={codeInterpreterEnabled} onClick={() => setCodeInterpreterEnabled((value) => !value)} disabled={busy}><Code2 size={14}/> Анализ кода</button>}</div>}{attachmentError && <div className="attachment-error">{attachmentError}</div>}{pendingFiles.length > 0 && <div className="attachment-tray">{pendingFiles.map((file, index) => <div className="attachment-chip" key={file.name + index} title={file.name}>{file.kind === "image" ? <img className="attachment-thumb" src={file.data} alt=""/> : <FileText size={15}/>}<span>{file.name}</span><button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Удалить вложение ${file.name}`}>×</button></div>)}</div>}<form className="composer" onSubmit={submit}><input ref={fileInputRef} className="file-input" type="file" multiple accept=".pdf,.txt,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/pdf,text/plain" onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /><button className="attach-button" type="button" onClick={() => { setImageDialogOpen(true); setImageError(""); }} aria-label="Создать изображение" title="Создать изображение"><Sparkles size={17}/></button><button className="attach-button" type="button" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файлы"><Paperclip size={18}/></button><textarea aria-label="Сообщение для DeepAi" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim() && pendingFiles.length === 0} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
     </section>
