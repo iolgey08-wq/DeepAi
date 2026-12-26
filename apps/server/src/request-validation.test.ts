@@ -43,3 +43,18 @@ test("chat payload accepts at most one video and at most sixty messages", () => 
   assert.equal(chatSchema.safeParse({ messages: [] }).success, false);
   assert.equal(chatSchema.safeParse({ messages: Array.from({ length: 61 }, () => ({ role: "user", content: "x" })) }).success, false);
 });
+
+
+test("rejects malformed, non-canonical, and oversized Base64 attachment data", () => {
+  const malformed = [
+    "data:image/png;base64,AAA",
+    "data:image/png;base64,AA=A",
+    "data:image/png;base64,AAAA====",
+    "data:image/png;base64,AA$A"
+  ];
+  for (const data of malformed) {
+    assert.equal(messageSchema.safeParse({ role: "user", content: "", images: [data] }).success, false, data);
+  }
+  const oversizedImage = "data:image/png;base64," + Buffer.alloc(4 * 1024 * 1024 + 1).toString("base64");
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", images: [oversizedImage] }).success, false);
+});
