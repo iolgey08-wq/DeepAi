@@ -860,6 +860,10 @@ if (telegramToken) {
   });
 }
 
+app.use("/api", (_req, res) => {
+  res.status(404).json({ requestId: res.locals.requestId, error: "API endpoint not found" });
+});
+
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const webDist = resolve(currentDir, "../../web/dist");
 if (existsSync(webDist)) {
