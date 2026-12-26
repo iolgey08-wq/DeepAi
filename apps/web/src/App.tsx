@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Bot, Copy, FileText, Folder, FolderPlus, GitBranch, Menu, Paperclip, Pencil, Plus, RefreshCw, Search, Send, Sparkles, Square, Star, Trash2, User, Wifi, WifiOff, X } from "lucide-react";
+import { Bot, Code2, Copy, FileText, Folder, FolderPlus, GitBranch, Globe, Menu, Paperclip, Pencil, Plus, RefreshCw, Search, Send, Sparkles, Square, Star, Trash2, User, Wifi, WifiOff, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -11,6 +11,7 @@ type Project = { id: string; name: string; createdAt: number };
 type UsageStats = { dateUtc: string; requests: number; inputTokens: number; outputTokens: number; activeGenerations: number; limits: { perDay: number; inputTokens: number; outputTokens: number } };
 type AdminOverview = { model: string; reasoningEffort: string; service: { apiConfigured: boolean; databaseConfigured: boolean; telegramConfigured: boolean }; limits: Record<string, number>; adminSessionSeconds: number };
 type AdminUser = { id: string; email: string; status: "active" | "suspended"; createdAt: string };
+type ToolCapabilities = { webSearch: boolean; codeInterpreter: boolean };
 
 function isMessage(value: unknown): value is Message {
   if (value === null || typeof value !== "object") return false;
@@ -80,6 +81,9 @@ export default function App() {
   const [attachmentError, setAttachmentError] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<ServiceStatus>("checking");
+  const [toolCapabilities, setToolCapabilities] = useState<ToolCapabilities>({ webSearch: false, codeInterpreter: false });
+  const [webSearchEnabled, setWebSearchEnabled] = useState(false);
+  const [codeInterpreterEnabled, setCodeInterpreterEnabled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
   const [authRequired, setAuthRequired] = useState(false);
@@ -143,6 +147,27 @@ export default function App() {
       setStatus(health.openaiConfigured ? "ready" : "needs-key");
     }).catch(() => setStatus("offline"));
   }, []);
+
+  useEffect(() => {
+    if (authChecking || (authRequired && !authenticated)) return;
+    let cancelled = false;
+    fetch("/api/capabilities").then(async (response) => {
+      if (!response.ok) throw new Error("Capabilities unavailable");
+      return response.json() as Promise<{ tools?: Partial<ToolCapabilities> }>;
+    }).then((data) => {
+      if (cancelled) return;
+      const capabilities = {
+        webSearch: data.tools?.webSearch === true,
+        codeInterpreter: data.tools?.codeInterpreter === true
+      };
+      setToolCapabilities(capabilities);
+      if (!capabilities.webSearch) setWebSearchEnabled(false);
+      if (!capabilities.codeInterpreter) setCodeInterpreterEnabled(false);
+    }).catch(() => {
+      if (!cancelled) setToolCapabilities({ webSearch: false, codeInterpreter: false });
+    });
+    return () => { cancelled = true; };
+  }, [authChecking, authRequired, authenticated]);
   async function refreshUsage() {
     try {
       const response = await fetch("/api/usage");
@@ -363,7 +388,7 @@ export default function App() {
       const response = await fetch("/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
-        body: JSON.stringify({ messages: next.slice(-60) }),
+        body: JSON.stringify({ messages: next.slice(-60), ...(webSearchEnabled ? { webSearch: true } : {}), ...(codeInterpreterEnabled ? { codeInterpreter: true } : {}) }),
         signal: controller.signal
       });
       if (!response.ok) {
@@ -758,7 +783,7 @@ export default function App() {
           <div className="suggestions">{suggestions.map((item) => <button key={item} onClick={() => void send(item)}>{item}<span>↗</span></button>)}</div>
         </div> : <div className="messages">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div>{message.files?.map((file) => <div className="message-attachment" key={file.filename}><FileText size={14}/><span>{file.filename}</span></div>)}{message.images?.map((src, imageIndex) => <img className="message-image" key={imageIndex} src={src} alt="Прикреплённое изображение" />)}<div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>{message.content && <div className="message-actions">{message.role === "assistant" && <button type="button" onClick={() => void copyMessage(message.content)}><Copy size={13}/> Копировать</button>}{message.role === "user" && <button type="button" disabled={busy} onClick={() => editUserMessage(index)}><Pencil size={13}/> Изменить</button>}<button type="button" disabled={busy} onClick={() => branchFromMessage(index)}><GitBranch size={13}/> Создать ветку</button>{message.role === "assistant" && index === messages.length - 1 && !busy && <button type="button" onClick={() => void send("", true)}><RefreshCw size={13}/> Повторить</button>}</div>}</div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
       </div>
-      <footer className="composer-wrap">{attachmentError && <div className="attachment-error">{attachmentError}</div>}{pendingFiles.length > 0 && <div className="attachment-tray">{pendingFiles.map((file, index) => <div className="attachment-chip" key={file.name + index}>{file.kind === "image" ? <span>Изображение</span> : <FileText size={13}/>}<span>{file.name}</span><button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Удалить вложение">×</button></div>)}</div>}<form className="composer" onSubmit={submit}><input ref={fileInputRef} className="file-input" type="file" multiple accept=".pdf,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/pdf,text/plain,text/csv,application/json" onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /><button className="attach-button" type="button" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файлы"><Paperclip size={18}/></button><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim() && pendingFiles.length === 0} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
+      <footer className="composer-wrap">{(toolCapabilities.webSearch || toolCapabilities.codeInterpreter) && <div className="tool-toggles" aria-label="Инструменты для этого запроса">{toolCapabilities.webSearch && <button type="button" className={webSearchEnabled ? "active" : ""} aria-pressed={webSearchEnabled} onClick={() => setWebSearchEnabled((value) => !value)} disabled={busy}><Globe size={14}/> Поиск в интернете</button>}{toolCapabilities.codeInterpreter && <button type="button" className={codeInterpreterEnabled ? "active" : ""} aria-pressed={codeInterpreterEnabled} onClick={() => setCodeInterpreterEnabled((value) => !value)} disabled={busy}><Code2 size={14}/> Анализ кода</button>}</div>}{attachmentError && <div className="attachment-error">{attachmentError}</div>}{pendingFiles.length > 0 && <div className="attachment-tray">{pendingFiles.map((file, index) => <div className="attachment-chip" key={file.name + index}>{file.kind === "image" ? <span>Изображение</span> : <FileText size={13}/>}<span>{file.name}</span><button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Удалить вложение">×</button></div>)}</div>}<form className="composer" onSubmit={submit}><input ref={fileInputRef} className="file-input" type="file" multiple accept=".pdf,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/pdf,text/plain,text/csv,application/json" onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /><button className="attach-button" type="button" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файлы"><Paperclip size={18}/></button><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim() && pendingFiles.length === 0} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
     </section>
     {settingsOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
       <section className="admin-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
