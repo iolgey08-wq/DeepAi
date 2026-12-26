@@ -742,6 +742,7 @@ export default function App() {
   }
 
   async function logout() {
+    activeRequest.current?.abort();
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("Не удалось завершить сеанс");
@@ -755,6 +756,8 @@ export default function App() {
         setPinnedConversationIds([]);
         setMessages([]);
         setPendingFiles([]);
+        setDraft("");
+        setPassword("");
         setTemporaryChat(false);
         setActiveConversationId(crypto.randomUUID());
         try {
