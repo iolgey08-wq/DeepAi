@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assistantInstructions, calculateDailyTokenBudget, reserveDailyTokenBudget, estimateInputTokens, getAssistantInstructions, getAssistantTools, toResponsesInput } from "./assistant-engine.js";
+import { assistantInstructions, calculateDailyTokenBudget, reserveDailyTokenBudget, estimateInputTokens, fitConversationToInputBudget, getAssistantInstructions, getAssistantTools, toResponsesInput } from "./assistant-engine.js";
 
 test("assistant instructions use real section line breaks", () => {
   assert.match(assistantInstructions, /IDENTITY\n/);
@@ -172,4 +172,35 @@ test("concurrent daily token reservations prevent overlapping requests from over
   assert.equal(state.reservedOutputTokens, 200);
   second.release();
   assert.deepEqual(state, { inputTokens: 0, outputTokens: 0, reservedInputTokens: 0, reservedOutputTokens: 0 });
+});
+
+test("long conversations keep the newest user turn and report dropped history", () => {
+  const messages = [
+    { role: "user" as const, content: "old ".repeat(1200) },
+    { role: "assistant" as const, content: "old answer ".repeat(1200) },
+    { role: "user" as const, content: "new question" }
+  ];
+  const fitted = fitConversationToInputBudget(messages, 1000, "");
+  assert.ok(fitted);
+  assert.equal(fitted.droppedMessages, 2);
+  assert.deepEqual(fitted.messages, [messages[2]]);
+});
+
+test("context fitting refuses a newest message that alone exceeds the budget", () => {
+  const messages = [{ role: "user" as const, content: "oversized ".repeat(2000) }];
+  assert.equal(fitConversationToInputBudget(messages, 10, ""), null);
+});
+
+test("context fitting preserves the newest user turn when older history is dropped", () => {
+  const messages = [
+    { role: "user" as const, content: "first ".repeat(600) },
+    { role: "assistant" as const, content: "answer ".repeat(600) },
+    { role: "user" as const, content: "second ".repeat(600) },
+    { role: "assistant" as const, content: "reply ".repeat(600) },
+    { role: "user" as const, content: "current" }
+  ];
+  const fitted = fitConversationToInputBudget(messages, 500, "");
+  assert.ok(fitted);
+  assert.equal(fitted.messages[fitted.messages.length - 1].content, "current");
+  assert.ok(fitted.droppedMessages > 0);
 });
