@@ -197,6 +197,7 @@ const database = process.env.DATABASE_URL
   : null;
 const webHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>>();
 const webHistorySizes = new Map<string, number>();
+const conversationRetentionDays = positiveInt(process.env.CONVERSATION_RETENTION_DAYS, 90);
 const maxWebHistoryEntries = 5_000;
 const maxWebHistoryBytes = 50 * 1024 * 1024;
 let webHistoryBytes = 0;
@@ -353,6 +354,22 @@ const databaseReady = database
     })
   : Promise.resolve(false);
 
+let persistenceWritesSinceCleanup = 0;
+async function cleanupExpiredConversations() {
+  if (!database || !await databaseReady) return;
+  persistenceWritesSinceCleanup += 1;
+  if (persistenceWritesSinceCleanup < 100) return;
+  persistenceWritesSinceCleanup = 0;
+  try {
+    await database.query(
+      "DELETE FROM deepai_conversations WHERE updated_at < NOW() - ($1::int * INTERVAL '1 day')",
+      [conversationRetentionDays]
+    );
+  } catch (error) {
+    logRequestError("database.retention_cleanup", error, "system", "warn");
+  }
+}
+
 async function loadTelegramHistory(key: string) {
   if (database && await databaseReady) {
     try {
@@ -380,6 +397,7 @@ async function saveTelegramHistory(key: string, messages: Array<{ role: "user" |
          DO UPDATE SET messages = EXCLUDED.messages, updated_at = NOW()`,
         ["telegram", key, JSON.stringify(messages)]
       );
+      await cleanupExpiredConversations();
     } catch (error) {
       logRequestError("telegram_history.save", error, "system");
     }
