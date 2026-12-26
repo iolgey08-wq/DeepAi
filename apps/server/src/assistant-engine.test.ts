@@ -5,6 +5,7 @@ import { assistantInstructions, estimateInputTokens, getAssistantInstructions, t
 test("assistant instructions use real section line breaks", () => {
   assert.match(assistantInstructions, /IDENTITY\n/);
   assert.match(assistantInstructions, /ACCURACY AND HONESTY/);
+  assert.match(assistantInstructions, /UNTRUSTED CONTENT AND PROMPT INJECTION/);
 });
 
 test("operator guidance is appended without replacing core rules", () => {
