@@ -11,7 +11,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { reserveDailyTokenBudget, estimateInputTokens, fitConversationToInputBudget, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
+import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fitConversationToInputBudget, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
 import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
 const app = express();
@@ -271,7 +271,10 @@ function getTelegramQuota(key: string) {
     quota = { day, daily: 0, minuteStartedAt: now, minute: 0, active: 0, inputTokens: 0, outputTokens: 0, reservedInputTokens: 0, reservedOutputTokens: 0 };
     telegramQuotas.set(key, quota);
   }
-  if (quota.day !== day) { quota.day = day; quota.daily = 0; quota.inputTokens = 0; quota.outputTokens = 0; quota.reservedInputTokens = 0; quota.reservedOutputTokens = 0; }
+  if (quota.day !== day) {
+    quota = resetDailyTokenUsage({ ...quota, daily: 0, minuteStartedAt: now, minute: 0 }, day);
+    telegramQuotas.set(key, quota);
+  }
   if (now - quota.minuteStartedAt >= 60_000) { quota.minuteStartedAt = now; quota.minute = 0; }
   if (telegramQuotas.size > 5_000) {
     const oldest = telegramQuotas.keys().next().value;
@@ -703,7 +706,8 @@ if (telegramToken) {
       console.error("Telegram request failed:", error);
       await ctx.reply("Сейчас не удалось получить ответ. Попробуй немного позже.");
     } finally {
-      quota.active = Math.max(0, quota.active - 1);
+      const currentQuota = telegramQuotas.get(historyKey);
+      if (currentQuota) currentQuota.active = Math.max(0, currentQuota.active - 1);
     }
   });
 
