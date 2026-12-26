@@ -34,8 +34,11 @@ const openaiMaxRetries = nonNegativeInt(process.env.OPENAI_MAX_RETRIES, 2);
 const openai = apiKey ? new OpenAI({ apiKey, timeout: openaiTimeoutMs, maxRetries: openaiMaxRetries }) : null;
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
 const configuredSessionSecret = process.env.SESSION_SECRET;
-if (process.env.NODE_ENV === "production" && !accessPassword) {
-  throw new Error("APP_ACCESS_PASSWORD must be configured before starting DeepAi in production");
+if (accessPassword && accessPassword.length > 256) {
+  throw new Error("APP_ACCESS_PASSWORD must not exceed 256 characters");
+}
+if (process.env.NODE_ENV === "production" && (!accessPassword || accessPassword.length < 12)) {
+  throw new Error("APP_ACCESS_PASSWORD must contain at least 12 characters in production");
 }
 if (process.env.NODE_ENV === "production" && (!configuredSessionSecret || configuredSessionSecret.length < 32)) {
   throw new Error("SESSION_SECRET must contain at least 32 characters in production");
