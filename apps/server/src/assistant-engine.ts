@@ -169,3 +169,15 @@ export function reserveDailyTokenBudget(
     }
   };
 }
+
+
+export function resetDailyTokenUsage<T extends DailyTokenUsageState & { day: string }>(state: T, day: string): T {
+  return {
+    ...state,
+    day,
+    inputTokens: 0,
+    outputTokens: 0,
+    reservedInputTokens: 0,
+    reservedOutputTokens: 0
+  };
+}
