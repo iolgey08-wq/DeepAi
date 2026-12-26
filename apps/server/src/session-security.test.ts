@@ -21,6 +21,7 @@ test("owner tokens retain a stable browser identity independently of session tok
   assert.notEqual(firstSession, secondSession);
   const ownerId = verifyOwnerToken(ownerToken, secret, now);
   assert.ok(ownerId);
+  assert.equal(verifyOwnerToken(ownerToken, secret, now + 8 * 24 * 60 * 60_000), ownerId);
   assert.equal(verifyOwnerToken(ownerToken, secret, now + 365 * 24 * 60 * 60_000 + 1), null);
   assert.equal(verifyOwnerToken(ownerToken, "different-secret", now), null);
   assert.equal(verifyOwnerToken(ownerToken.slice(0, -1) + "x", secret, now), null);
