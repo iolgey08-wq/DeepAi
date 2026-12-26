@@ -27,8 +27,10 @@ export const assistantInstructions = [
 
 export function estimateInputTokens(messages: DeepAiMessage[], instructions = assistantInstructions): number {
   // A deliberately conservative UTF-8 byte estimate, not the model tokenizer's exact count.
-  const bytes = Buffer.byteLength(JSON.stringify(messages), "utf8") + Buffer.byteLength(instructions, "utf8");
-  return Math.ceil(bytes / 3);
+  const textOnly = messages.map(({ role, content }) => ({ role, content }));
+  const textBytes = Buffer.byteLength(JSON.stringify(textOnly), "utf8") + Buffer.byteLength(instructions, "utf8");
+  const imageAllowance = messages.reduce((total, message) => total + (message.images?.length ?? 0) * 2048, 0);
+  return Math.ceil(textBytes / 3) + imageAllowance;
 }
 
 export function toResponsesInput(messages: DeepAiMessage[]) {
