@@ -5,8 +5,8 @@ export const messageSchema = z.object({
   content: z.string().max(20000),
   images: z.array(z.string().max(5_600_000).refine((value) => /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 4 * 1024 * 1024)).max(4).optional(),
   files: z.array(z.object({
-    filename: z.string().min(1).max(120).regex(/^[A-Za-z0-9 _().-]+\\.(?:pdf|txt|md|csv|json)$/i),
-    data: z.string().max(5_600_000).refine((value) => /^data:(?:application\\/pdf|text\\/plain|text\\/markdown|text\\/csv|application\\/json);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 4 * 1024 * 1024)
+    filename: z.string().min(1).max(120).regex(/^[A-Za-z0-9 _().-]+\.(?:pdf|txt|md|csv|json)$/i),
+    data: z.string().max(5_600_000).refine((value) => /^data:(?:application\/pdf|text\/plain|text\/markdown|text\/csv|application\/json);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 4 * 1024 * 1024)
   }).superRefine((file, context) => {
     const extension = file.filename.split(".").pop()?.toLowerCase();
     const mime = file.data.slice(5, file.data.indexOf(";"));
