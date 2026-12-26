@@ -403,7 +403,7 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
 
 type AssistantRequestMessage = ChatMessage;
 
-async function prepareResponsesInput(messages: AssistantRequestMessage[]) {
+async function prepareResponsesInput(messages: AssistantRequestMessage[], signal?: AbortSignal) {
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
   const videoFileIds: Array<string | undefined> = new Array(messages.length);
   const uploadedIds: string[] = [];
@@ -427,7 +427,7 @@ async function prepareResponsesInput(messages: AssistantRequestMessage[]) {
       const uploaded = await openai.files.create({
         file: await toFile(Buffer.from(base64, "base64"), video.filename, { type: "video/mp4" }),
         purpose: "user_data"
-      });
+      }, { signal });
       videoFileIds[index] = uploaded.id;
       uploadedIds.push(uploaded.id);
     }
@@ -499,9 +499,11 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     requestOutputLimit: limits.outputTokens
   });
   if (!reservation) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
+  const abortController = new AbortController();
+  res.on("close", () => abortController.abort());
   let prepared: Awaited<ReturnType<typeof prepareResponsesInput>>;
   try {
-    prepared = await prepareResponsesInput(parsed.data.messages);
+    prepared = await prepareResponsesInput(parsed.data.messages, abortController.signal);
   } catch (error) {
     reservation.release();
     console.error("Could not prepare chat attachments:", error);
@@ -515,8 +517,6 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders();
 
-  const abortController = new AbortController();
-  res.on("close", () => abortController.abort());
   try {
     const stream = await openai.responses.create({
       model,
