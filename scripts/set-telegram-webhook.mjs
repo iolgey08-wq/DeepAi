@@ -23,4 +23,21 @@ if (!response.ok || !result.ok) {
   console.error("Telegram webhook setup failed:", result);
   process.exit(1);
 }
-console.log("Telegram webhook configured:", result.description);
+
+const commandsResponse = await fetch(`https://api.telegram.org/bot${token}/setMyCommands`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({
+    commands: [
+      { command: "start", description: "Начать диалог с DeepAi" },
+      { command: "help", description: "Показать помощь" },
+      { command: "reset", description: "Очистить контекст диалога" }
+    ]
+  })
+});
+const commandsResult = await commandsResponse.json();
+if (!commandsResponse.ok || !commandsResult.ok) {
+  console.error("Telegram command setup failed:", commandsResult);
+  process.exit(1);
+}
+console.log("Telegram webhook and bot commands configured:", result.description);
