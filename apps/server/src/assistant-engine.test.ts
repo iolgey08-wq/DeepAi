@@ -204,3 +204,25 @@ test("context fitting preserves the newest user turn when older history is dropp
   assert.equal(fitted.messages[fitted.messages.length - 1].content, "current");
   assert.ok(fitted.droppedMessages > 0);
 });
+
+
+test("daily rollover isolates in-flight reservations from the new day's budget", () => {
+  const previousDay = {
+    day: "2026-12-25", daily: 4, minuteStartedAt: 1, minute: 2, active: 1,
+    inputTokens: 100, outputTokens: 50, reservedInputTokens: 0, reservedOutputTokens: 0
+  };
+  const oldReservation = reserveDailyTokenBudget(previousDay, {
+    estimatedInput: 100, dailyInputLimit: 1000, dailyOutputLimit: 500, requestOutputLimit: 200
+  });
+  assert.ok(oldReservation);
+  const nextDay = resetDailyTokenUsage({ ...previousDay, daily: 0, minuteStartedAt: 2, minute: 0 }, "2026-12-26");
+  const newReservation = reserveDailyTokenBudget(nextDay, {
+    estimatedInput: 100, dailyInputLimit: 1000, dailyOutputLimit: 500, requestOutputLimit: 200
+  });
+  assert.ok(newReservation);
+  oldReservation.release();
+  assert.equal(nextDay.reservedInputTokens, 100);
+  assert.equal(nextDay.reservedOutputTokens, 200);
+  assert.equal(nextDay.active, 1);
+  newReservation.release();
+});
