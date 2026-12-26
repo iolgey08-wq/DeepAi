@@ -74,6 +74,7 @@ export default function App() {
         body: JSON.stringify({ messages: next.slice(-60) })
       });
       if (!response.ok) {
+        if (response.status === 401) setAuthenticated(false);
         const data = await response.json().catch(() => ({}));
         throw new Error(data.error || "Ошибка сервера");
       }
