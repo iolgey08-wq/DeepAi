@@ -15,7 +15,7 @@ import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fit
 import { BoundedCache } from "./bounded-cache.js";
 import { ConcurrencyGate } from "./concurrency-gate.js";
 import { createOwnerToken, createSessionToken, verifyOwnerToken, verifySessionToken } from "./session-security.js";
-import { loadModelRegistry, resolveRequestedModel } from "./model-registry.js";
+
 import { createAccountSessionToken, createAdminSessionToken, hashPassword, isValidEmail, normalizeEmail, verifyAccountSessionToken, getAccountSessionVersion, verifyAdminSessionToken, verifyAdminUnlockCode, verifyPassword } from "./account-security.js";
 import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
@@ -28,12 +28,7 @@ app.use((_req, res, next) => {
   next();
 });
 const port = Number(process.env.PORT ?? 3000);
-const modelRegistry = loadModelRegistry(
-  process.env.DEEPAI_MODEL_REGISTRY,
-  process.env.OPENAI_MODEL || "gpt-6.3-astra",
-  process.env.DEEPAI_DEFAULT_MODEL
-);
-const model = modelRegistry.activeModel.id;
+const model = "gpt-6.3-astra";
 const reasoningEffort = z.enum(["low", "medium", "high", "xhigh", "max"]).catch("high").parse(process.env.OPENAI_REASONING_EFFORT);
 const apiKey = process.env.OPENAI_API_KEY;
 const openaiTimeoutMs = positiveInt(process.env.OPENAI_TIMEOUT_MS, 180_000);
@@ -486,14 +481,12 @@ function webOwnerKey(req: express.Request, res: express.Response) {
 function webConversationKey(req: express.Request, id: string, res: express.Response) {
   return `${webOwnerKey(req, res)}:${id}`;
 }
-const preferenceSchema = z.object({ theme: z.enum(["dark", "light"]), model: z.string().min(1).max(160).optional() });
+const preferenceSchema = z.object({ theme: z.enum(["dark", "light"]) });
 app.get("/api/preferences", async (req, res) => {
-  if (!database || !await databaseReady) return res.json({ theme: "dark", model, persistent: false });
+  if (!database || !await databaseReady) return res.json({ theme: "dark", persistent: false });
   try {
-    const result = await database.query("SELECT theme, model_id FROM deepai_preferences WHERE owner_key = $1 LIMIT 1", [webOwnerKey(req, res)]);
-    const storedModel = typeof result.rows[0]?.model_id === "string" ? result.rows[0].model_id : undefined;
-    const preferredModel = storedModel && modelRegistry.models.some((item) => item.id === storedModel) ? storedModel : model;
-    return res.json({ theme: result.rows[0]?.theme === "light" ? "light" : "dark", model: preferredModel, persistent: true });
+    const result = await database.query("SELECT theme FROM deepai_preferences WHERE owner_key = $1 LIMIT 1", [webOwnerKey(req, res)]);
+    return res.json({ theme: result.rows[0]?.theme === "light" ? "light" : "dark", persistent: true });
   } catch (error) {
     logRequestError("preferences.load", error, res.locals.requestId);
     return res.status(503).json({ error: "Не удалось загрузить настройки" });
@@ -503,11 +496,10 @@ app.put("/api/preferences", conversationWriteLimiter, express.json({ limit: "8kb
   if (!database || !await databaseReady) return res.status(503).json({ error: "Для синхронизации настроек требуется PostgreSQL" });
   const parsed = preferenceSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректные настройки" });
-  if (parsed.data.model && !modelRegistry.models.some((item) => item.id === parsed.data.model)) return res.status(400).json({ error: "Выбранная модель не включена в конфигурацию сервера" });
   try {
     await database.query(
-      "INSERT INTO deepai_preferences (owner_key, theme, model_id) VALUES ($1, $2, $3) ON CONFLICT (owner_key) DO UPDATE SET theme = EXCLUDED.theme, model_id = COALESCE(EXCLUDED.model_id, deepai_preferences.model_id), updated_at = NOW()",
-      [webOwnerKey(req, res), parsed.data.theme, parsed.data.model ?? null]
+      "INSERT INTO deepai_preferences (owner_key, theme) VALUES ($1, $2) ON CONFLICT (owner_key) DO UPDATE SET theme = EXCLUDED.theme, updated_at = NOW()",
+      [webOwnerKey(req, res), parsed.data.theme]
     );
     return res.json({ ok: true, persistent: true });
   } catch (error) {
@@ -850,7 +842,7 @@ app.post("/api/diagnostics/inference", requireAccess, inferenceDiagnosticsLimite
 app.get("/api/capabilities", requireAccess, (_req, res) => {
   res.json({
     model,
-    models: modelRegistry.models.map(({ id, label }) => ({ id, label, active: id === model })),
+    models: [{ id: model, label: "Astra 6.3", active: true }],
     reasoningEffort,
     streaming: true,
     context: { maxEstimatedInputTokens: limits.inputTokens, automaticallyDropsOldestMessages: true },
@@ -938,9 +930,7 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
 app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
-  let selectedModel: string;
-  try { selectedModel = resolveRequestedModel(modelRegistry, parsed.data.model).id; }
-  catch { return res.status(400).json({ error: "Выбранная модель не включена в конфигурацию сервера" }); }
+  const selectedModel = model;
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
   const fittedContext = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
