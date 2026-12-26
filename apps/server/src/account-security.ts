@@ -95,7 +95,7 @@ export function createAccountSessionToken(userId: string, secret: string, now = 
 
 export function verifyAccountSessionToken(token: string, secret: string, now = Date.now()) {
   const [userId, expiresAt, signature, extra] = token.split(".");
-  if (!userId || !expiresAt || !signature || extra !== undefined || !/^[0-9a-f-]{36}$/i.test(userId) || !/^\\d+$/.test(expiresAt)) return null;
+  if (!userId || !expiresAt || !signature || extra !== undefined || !/^[0-9a-f-]{36}$/i.test(userId) || !/^\d+$/.test(expiresAt)) return null;
   const expiry = Number(expiresAt);
   if (!Number.isSafeInteger(expiry) || expiry < now || expiry > now + 7 * 24 * 60 * 60_000 + 5_000) return null;
   const expected = createHmac("sha256", secret).update(`account:${userId}:${expiresAt}`).digest();
