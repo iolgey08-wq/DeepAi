@@ -88,6 +88,38 @@ function requireAccess(req: express.Request, res: express.Response, next: expres
 
 app.use(["/api/chat", "/api/chat/stream"], requireAccess);
 
+type UsageRecord = { day: string; requests: number; estimatedInputTokens: number; estimatedOutputTokens: number };
+const usageByIp = new Map<string, UsageRecord>();
+function currentUsageKey(req: express.Request) {
+  return req.ip || req.socket.remoteAddress || "unknown";
+}
+function getUsage(req: express.Request) {
+  const key = currentUsageKey(req);
+  const day = new Date().toISOString().slice(0, 10);
+  let record = usageByIp.get(key);
+  if (!record || record.day !== day) {
+    record = { day, requests: 0, estimatedInputTokens: 0, estimatedOutputTokens: 0 };
+    usageByIp.set(key, record);
+  }
+  if (usageByIp.size > 10_000) {
+    const oldest = usageByIp.keys().next().value;
+    if (oldest) usageByIp.delete(oldest);
+  }
+  return record;
+}
+function trackRequestUsage(req: express.Request, _res: express.Response, next: express.NextFunction) {
+  const record = getUsage(req);
+  record.requests += 1;
+  if (Array.isArray(req.body?.messages)) {
+    record.estimatedInputTokens += Math.ceil(Buffer.byteLength(JSON.stringify(req.body.messages), "utf8") / 3);
+  }
+  next();
+}
+function trackOutputUsage(req: express.Request, text: string) {
+  getUsage(req).estimatedOutputTokens += Math.ceil(Buffer.byteLength(text, "utf8") / 3);
+}
+app.use(["/api/chat", "/api/chat/stream"], trackRequestUsage);
+
 const activeGenerations = new Map<string, number>();
 function limitConcurrentGenerations(req: express.Request, res: express.Response, next: express.NextFunction) {
   const key = req.ip || req.socket.remoteAddress || "unknown";
@@ -203,6 +235,18 @@ async function clearTelegramHistory(key: string) {
   }
 }
 
+app.get("/api/usage", requireAccess, (req, res) => {
+  const record = getUsage(req);
+  res.json({
+    dateUtc: record.day,
+    requests: record.requests,
+    estimatedInputTokens: record.estimatedInputTokens,
+    estimatedOutputTokens: record.estimatedOutputTokens,
+    activeGenerations: activeGenerations.get(currentUsageKey(req)) ?? 0,
+    limits
+  });
+});
+
 app.get("/api/health", async (_req, res) => {
   res.json({
     ok: true,
@@ -248,6 +292,7 @@ app.post("/api/chat", async (req, res) => {
   if (!inputWithinLimit(parsed.data.messages)) return res.status(413).json({ error: `Слишком большой контекст. Максимум около ${limits.inputTokens.toLocaleString("ru-RU")} входных токенов.` });
   try {
     const reply = await generateReply(parsed.data.messages);
+    trackOutputUsage(req, reply);
     res.json({ reply, model });
   } catch (error) {
     console.error("Chat request failed:", error);
@@ -283,6 +328,7 @@ app.post("/api/chat/stream", async (req, res) => {
     for await (const event of stream) {
       if (res.destroyed) break;
       if (event.type === "response.output_text.delta") {
+        trackOutputUsage(req, event.delta);
         res.write(`data: ${JSON.stringify({ delta: event.delta })}\n\n`);
       } else if (event.type === "response.completed") {
         res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`);
