@@ -204,4 +204,4 @@ button{color:inherit}
 
 .temporary-chat{width:100%;display:flex;align-items:center;gap:8px;margin-top:5px;padding:9px 11px;border:1px solid #303030;border-radius:8px;background:transparent;color:#aaa;text-align:left;font-size:11px;cursor:pointer}
 .temporary-chat:hover{background:#191919;color:#fff;border-color:#555}
-.temporary-mode .chat-header::after{content:"Временный чат · история не сохраняется";margin-left:auto;color:#999;font-size:10px;letter-spacing:.1px}
+.temporary-mode .topbar::after{content:"Временный чат · история не сохраняется";margin-left:auto;color:#999;font-size:10px;letter-spacing:.1px}
