@@ -722,7 +722,7 @@ if (telegramToken) {
   });
 
   app.post("/api/telegram/webhook", async (req, res) => {
-    if (webhookSecret && req.header("x-telegram-bot-api-secret-token") !== webhookSecret) {
+    if (!webhookSecret || req.header("x-telegram-bot-api-secret-token") !== webhookSecret) {
       return res.sendStatus(401);
     }
     try {
