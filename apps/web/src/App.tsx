@@ -31,9 +31,13 @@ function isImportMessage(value: unknown): value is Message {
   return true;
 }
 
+function readStoredValue(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
 function loadConversations(): Conversation[] {
   try {
-    const raw = localStorage.getItem("deepai-conversations");
+    const raw = readStoredValue("deepai-conversations");
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((item): item is Conversation => item !== null && typeof item === "object" && typeof item.id === "string" && typeof item.title === "string" && typeof item.updatedAt === "number" && Array.isArray(item.messages) && item.messages.every(isMessage)).slice(0, 30);
@@ -42,7 +46,7 @@ function loadConversations(): Conversation[] {
 
 function loadLegacyMessages(): Message[] {
   try {
-    const raw = localStorage.getItem("deepai-chat-history");
+    const raw = readStoredValue("deepai-chat-history");
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(isMessage).slice(-100);
@@ -72,9 +76,9 @@ export default function App() {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [temporaryChat, setTemporaryChat] = useState(false);
   const [pinnedConversationIds, setPinnedConversationIds] = useState<string[]>(() => { try { const raw = localStorage.getItem("deepai-pinned-conversations"); const parsed: unknown = raw ? JSON.parse(raw) : []; return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return []; } });
-  const [activeConversationId, setActiveConversationId] = useState(() => localStorage.getItem("deepai-active-conversation") || crypto.randomUUID());
+  const [activeConversationId, setActiveConversationId] = useState(() => readStoredValue("deepai-active-conversation") || crypto.randomUUID());
   const [messages, setMessages] = useState<Message[]>(() => {
-    const activeId = localStorage.getItem("deepai-active-conversation");
+    const activeId = readStoredValue("deepai-active-conversation");
     const savedConversation = loadConversations().find((item) => item.id === activeId);
     return savedConversation?.messages ?? loadLegacyMessages();
   });
@@ -105,7 +109,7 @@ export default function App() {
   const [newAccountPassword, setNewAccountPassword] = useState("");
   const [accountMessage, setAccountMessage] = useState("");
   const [accountBusy, setAccountBusy] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">(() => localStorage.getItem("deepai-theme") === "light" ? "light" : "dark");
+  const [theme, setTheme] = useState<"dark" | "light">(() => readStoredValue("deepai-theme") === "light" ? "light" : "dark");
   const [adminDialogOpen, setAdminDialogOpen] = useState(false);
   const [adminCode, setAdminCode] = useState("");
   const [adminError, setAdminError] = useState("");
@@ -738,8 +742,34 @@ export default function App() {
   }
 
   async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
-    setAuthenticated(false);
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Не удалось завершить сеанс");
+      if (accountMode) {
+        if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
+        historyLoaded.current = false;
+        projectsLoaded.current = false;
+        preferencesLoaded.current = false;
+        setConversations([]);
+        setProjects([]);
+        setPinnedConversationIds([]);
+        setMessages([]);
+        setPendingFiles([]);
+        setTemporaryChat(false);
+        setActiveConversationId(crypto.randomUUID());
+        try {
+          localStorage.removeItem("deepai-conversations");
+          localStorage.removeItem("deepai-chat-history");
+          localStorage.removeItem("deepai-projects");
+          localStorage.removeItem("deepai-pinned-conversations");
+          localStorage.removeItem("deepai-active-conversation");
+        } catch { /* Local cache may be unavailable */ }
+      }
+      setAuthenticated(false);
+      setAccountEmail("");
+    } catch (error) {
+      setAttachmentError(error instanceof Error ? error.message : "Не удалось завершить сеанс. Проверьте подключение.");
+    }
   }
 
   async function changeAccountPassword(event: FormEvent) {
