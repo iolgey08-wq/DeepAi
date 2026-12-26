@@ -222,7 +222,9 @@ export default function App() {
       ...(pendingFiles.some((item) => item.kind === "file") ? { files: pendingFiles.filter((item) => item.kind === "file").map((item) => ({ filename: item.name, data: item.data })) } : {}),
       ...(pendingFiles.some((item) => item.kind === "image") ? { images: pendingFiles.filter((item) => item.kind === "image").map((item) => item.data) } : {})
     };
-    const lastUserIndex = replaceLast ? messages.map((message) => message.role).lastIndexOf("user") : -1;\n    if (replaceLast && lastUserIndex < 0) return;\n    const next = replaceLast ? messages.slice(0, lastUserIndex + 1) : [...messages, userMessage];
+    const lastUserIndex = replaceLast ? messages.map((message) => message.role).lastIndexOf("user") : -1;
+    if (replaceLast && lastUserIndex < 0) return;
+    const next = replaceLast ? messages.slice(0, lastUserIndex + 1) : [...messages, userMessage];
     setMessages(next);
     setDraft("");
     setPendingFiles([]);
