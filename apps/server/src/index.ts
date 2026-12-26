@@ -235,6 +235,44 @@ app.post("/api/auth/logout", (_req, res) => {
   res.json({ ok: true });
 });
 
+app.get("/api/auth/me", async (req, res) => {
+  const accountId = getAccountId(req);
+  if (!accountId || !database || !await databaseReady) return res.status(401).json({ error: "Требуется аккаунт DeepAi" });
+  try {
+    const result = await database.query("SELECT email, created_at FROM deepai_users WHERE id = $1 AND status = 'active' LIMIT 1", [accountId]);
+    const user = result.rows[0] as { email?: string; created_at?: Date | string } | undefined;
+    if (!user?.email) return res.status(401).json({ error: "Аккаунт недоступен" });
+    return res.json({ email: user.email, createdAt: user.created_at ? new Date(user.created_at).toISOString() : null });
+  } catch (error) {
+    logRequestError("auth.me", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось загрузить данные аккаунта" });
+  }
+});
+
+app.post("/api/auth/change-password", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
+  const accountId = getAccountId(req);
+  if (!accountId || !database || !await databaseReady) return res.status(401).json({ error: "Требуется аккаунт DeepAi" });
+  const currentPassword = typeof req.body?.currentPassword === "string" && req.body.currentPassword.length <= 256 ? req.body.currentPassword : "";
+  const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+  if (newPassword.length < 10 || newPassword.length > 256) return res.status(400).json({ error: "Новый пароль должен содержать от 10 до 256 символов" });
+  try {
+    const result = await database.query("SELECT password_hash FROM deepai_users WHERE id = $1 AND status = 'active' LIMIT 1", [accountId]);
+    const user = result.rows[0] as { password_hash?: string } | undefined;
+    if (!user?.password_hash || !(await verifyPassword(currentPassword, user.password_hash))) {
+      return res.status(401).json({ error: "Текущий пароль указан неверно" });
+    }
+    const passwordHash = await hashPassword(newPassword);
+    await database.query("UPDATE deepai_users SET password_hash = $1, updated_at = NOW() WHERE id = $2", [passwordHash, accountId]);
+    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+    const accountCookie = "deepai_account=" + createAccountSessionToken(accountId, sessionSecret) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
+    res.setHeader("Set-Cookie", accountCookie);
+    return res.json({ ok: true, message: "Пароль изменён" });
+  } catch (error) {
+    logRequestError("auth.change_password", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось изменить пароль. Попробуйте позже." });
+  }
+});
+
 function requireAccess(req: express.Request, res: express.Response, next: express.NextFunction) {
   if (isAuthenticated(req)) {
     ensureOwnerCookie(req, res);
