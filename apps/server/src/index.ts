@@ -168,6 +168,8 @@ function getUsage(req: express.Request) {
     record = { day, requests: 0, inputTokens: 0, outputTokens: 0, reservedInputTokens: 0, reservedOutputTokens: 0 };
     usageByIp.set(key, record);
   }
+  usageByIp.delete(key);
+  usageByIp.set(key, record);
   if (usageByIp.size > 10_000) {
     const oldestInactive = [...usageByIp.entries()].find(([candidateKey, candidate]) =>
       webConcurrency.getActive(candidateKey) === 0 &&
