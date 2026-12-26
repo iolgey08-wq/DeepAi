@@ -31,6 +31,54 @@ const chatSchema = z.object({
   messages: z.array(messageSchema).min(1).max(60)
 });
 
+const database = process.env.DATABASE_URL
+  ? new Pool({
+      connectionString: process.env.DATABASE_URL,
+      max: 5,
+      ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined
+    })
+  : null;
+const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string }>>();
+const databaseReady = database
+  ? database.query(`
+      CREATE TABLE IF NOT EXISTS deepai_conversations (
+        channel TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        messages JSONB NOT NULL DEFAULT '[]'::jsonb,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (channel, conversation_id)
+      )
+    `).then(() => true).catch((error) => {
+      console.error("Persistent storage initialization failed; using in-memory history:", error);
+      return false;
+    })
+  : Promise.resolve(false);
+
+async function loadTelegramHistory(key: string) {
+  if (database && await databaseReady) {
+    const result = await database.query(
+      "SELECT messages FROM deepai_conversations WHERE channel = $1 AND conversation_id = $2",
+      ["telegram", key]
+    );
+    const parsed = z.array(messageSchema).safeParse(result.rows[0]?.messages ?? []);
+    return parsed.success ? parsed.data : [];
+  }
+  return telegramHistory.get(key) ?? [];
+}
+
+async function saveTelegramHistory(key: string, messages: Array<{ role: "user" | "assistant"; content: string }>) {
+  telegramHistory.set(key, messages);
+  if (database && await databaseReady) {
+    await database.query(
+      `INSERT INTO deepai_conversations (channel, conversation_id, messages, updated_at)
+       VALUES ($1, $2, $3::jsonb, NOW())
+       ON CONFLICT (channel, conversation_id)
+       DO UPDATE SET messages = EXCLUDED.messages, updated_at = NOW()`,
+      ["telegram", key, JSON.stringify(messages)]
+    );
+  }
+}
+
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
