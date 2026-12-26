@@ -137,7 +137,6 @@ test("audio and video payload sizes contribute to context estimation", () => {
 });
 
 test("daily token budgets reserve requested input and output tokens", () => {
-  const { calculateDailyTokenBudget } = requireBudgetHelper();
   assert.deepEqual(calculateDailyTokenBudget({
     inputUsed: 200, outputUsed: 100, estimatedInput: 300,
     dailyInputLimit: 1000, dailyOutputLimit: 500, requestOutputLimit: 400
@@ -155,6 +154,3 @@ test("daily token budgets reserve requested input and output tokens", () => {
   }).allowed, false);
 });
 
-function requireBudgetHelper() {
-  return { calculateDailyTokenBudget };
-}
