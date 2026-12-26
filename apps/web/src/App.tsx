@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Bot, Copy, FileText, Menu, Paperclip, Plus, RefreshCw, Search, Send, Sparkles, Square, Star, Trash2, User, Wifi, WifiOff, X } from "lucide-react";
+import { Bot, Copy, FileText, Folder, FolderPlus, Menu, Paperclip, Pencil, Plus, RefreshCw, Search, Send, Sparkles, Square, Star, Trash2, User, Wifi, WifiOff, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 type Message = { role: "user" | "assistant"; content: string; files?: Array<{ filename: string; data: string }>; images?: string[] };
 type PendingAttachment = { name: string; data: string; kind: "file" | "image" };
-type Conversation = { id: string; title: string; updatedAt: number; messages: Message[] };
+type Conversation = { id: string; title: string; updatedAt: number; messages: Message[]; projectId?: string };
+type Project = { id: string; name: string; createdAt: number };
 type UsageStats = { dateUtc: string; requests: number; inputTokens: number; outputTokens: number; activeGenerations: number; limits: { perDay: number; inputTokens: number; outputTokens: number } };
 type AdminOverview = { model: string; reasoningEffort: string; service: { apiConfigured: boolean; databaseConfigured: boolean; telegramConfigured: boolean }; limits: Record<string, number>; adminSessionSeconds: number };
 
@@ -39,6 +40,8 @@ const suggestions = ["Объясни сложную тему простыми с
 export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>(loadConversations);
   const [historyQuery, setHistoryQuery] = useState("");
+  const [projects, setProjects] = useState<Project[]>(() => { try { const raw = localStorage.getItem("deepai-projects"); const parsed: unknown = raw ? JSON.parse(raw) : []; return Array.isArray(parsed) ? parsed.filter((item): item is Project => item && typeof item.id === "string" && typeof item.name === "string" && typeof item.createdAt === "number") : []; } catch { return []; } });
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [pinnedConversationIds, setPinnedConversationIds] = useState<string[]>(() => { try { const raw = localStorage.getItem("deepai-pinned-conversations"); const parsed: unknown = raw ? JSON.parse(raw) : []; return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return []; } });
   const [activeConversationId, setActiveConversationId] = useState(() => localStorage.getItem("deepai-active-conversation") || crypto.randomUUID());
   const [messages, setMessages] = useState<Message[]>(() => {
@@ -181,11 +184,13 @@ export default function App() {
   }
 
   useEffect(() => { try { localStorage.setItem("deepai-pinned-conversations", JSON.stringify(pinnedConversationIds)); } catch { /* Optional preference */ } }, [pinnedConversationIds]);
+  useEffect(() => { try { localStorage.setItem("deepai-projects", JSON.stringify(projects)); } catch { /* Optional preference */ } }, [projects]);
   useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, busy]);
   useEffect(() => {
     setConversations((current) => {
       const firstUserMessage = messages.find((message) => message.role === "user")?.content ?? "";
-      const conversation: Conversation = { id: activeConversationId, title: firstUserMessage ? firstUserMessage.slice(0, 38) : "Новый чат", updatedAt: Date.now(), messages };
+      const existing = current.find((item) => item.id === activeConversationId);
+      const conversation: Conversation = { id: activeConversationId, title: existing?.title && existing.title !== "Новый чат" ? existing.title : (firstUserMessage ? firstUserMessage.slice(0, 38) : "Новый чат"), updatedAt: Date.now(), messages, ...(existing?.projectId ? { projectId: existing.projectId } : {}) };
       return [conversation, ...current.filter((item) => item.id !== activeConversationId)].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30);
     });
   }, [messages, activeConversationId]);
@@ -365,6 +370,40 @@ export default function App() {
     setPinnedConversationIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [id, ...current]);
   }
 
+  function createProject() {
+    const name = window.prompt("Название проекта");
+    if (!name?.trim()) return;
+    const project = { id: crypto.randomUUID(), name: name.trim().slice(0, 60), createdAt: Date.now() };
+    setProjects((current) => [project, ...current]);
+    setSelectedProjectId(project.id);
+  }
+
+  function renameConversation(id: string) {
+    const current = conversations.find((item) => item.id === id);
+    if (!current) return;
+    const title = window.prompt("Новое название диалога", current.title);
+    if (title?.trim()) setConversations((items) => items.map((item) => item.id === id ? { ...item, title: title.trim().slice(0, 80) } : item));
+  }
+
+  function renameProject(id: string) {
+    const project = projects.find((item) => item.id === id);
+    if (!project) return;
+    const name = window.prompt("Новое название проекта", project.name);
+    if (name?.trim()) setProjects((items) => items.map((item) => item.id === id ? { ...item, name: name.trim().slice(0, 60) } : item));
+  }
+
+  function deleteProject(id: string) {
+    if (!window.confirm("Удалить проект? Диалоги останутся в истории.")) return;
+    setProjects((items) => items.filter((item) => item.id !== id));
+    setConversations((items) => items.map((item) => item.projectId === id ? { ...item, projectId: undefined } : item));
+    if (selectedProjectId === id) setSelectedProjectId(null);
+  }
+
+  function moveActiveConversationToProject() {
+    if (!selectedProjectId) return;
+    setConversations((items) => items.map((item) => item.id === activeConversationId ? { ...item, projectId: selectedProjectId } : item));
+  }
+
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     setAuthenticated(false);
@@ -398,6 +437,7 @@ export default function App() {
   </main>;
 
   const visibleConversations = conversations
+    .filter((conversation) => !selectedProjectId || conversation.projectId === selectedProjectId)
     .filter((conversation) => !historyQuery.trim() || conversation.title.toLowerCase().includes(historyQuery.trim().toLowerCase()) || conversation.messages.some((message) => message.content.toLowerCase().includes(historyQuery.trim().toLowerCase())))
     .sort((a, b) => Number(pinnedConversationIds.includes(b.id)) - Number(pinnedConversationIds.includes(a.id)) || b.updatedAt - a.updatedAt);
 
@@ -406,9 +446,13 @@ export default function App() {
       <div className="brand"><div className="brand-mark"><span className="brand-glyph" aria-hidden="true" /></div><span>Deep<span className="accent">Ai</span></span></div>
       <button className="new-chat" onClick={() => { setActiveConversationId(crypto.randomUUID()); setMessages([]); setMenuOpen(false); }}><Plus size={17} /> Новый чат</button>
       <div className="history-search"><Search size={14}/><input value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder="Поиск по истории" aria-label="Поиск по истории диалогов"/></div>
+      <div className="projects-heading"><span>Проекты</span><button type="button" onClick={createProject} aria-label="Создать проект"><FolderPlus size={14}/></button></div>
+      <div className="project-list"><button type="button" className={"project-link " + (!selectedProjectId ? "active" : "")} onClick={() => setSelectedProjectId(null)}>Все диалоги</button>{projects.map((project) => <div className="project-row" key={project.id}><button type="button" className={"project-link " + (selectedProjectId === project.id ? "active" : "")} onClick={() => setSelectedProjectId(project.id)}><Folder size={13}/><span>{project.name}</span></button><button type="button" className="project-action" onClick={() => renameProject(project.id)} aria-label="Переименовать проект"><Pencil size={12}/></button><button type="button" className="project-action" onClick={() => deleteProject(project.id)} aria-label="Удалить проект"><Trash2 size={12}/></button></div>)}</div>
+      {selectedProjectId && <button type="button" className="add-to-project" onClick={moveActiveConversationToProject} disabled={!messages.length}>Переместить текущий чат в проект</button>}
       <div className="conversation-list">
         {visibleConversations.map((conversation) => <div className="conversation-row" key={conversation.id}>
           <button className={"conversation-link " + (conversation.id === activeConversationId ? "active" : "")} onClick={() => { setActiveConversationId(conversation.id); setMessages(conversation.messages); setMenuOpen(false); }}><span>{conversation.title}</span></button>
+          <button className="conversation-action" onClick={() => renameConversation(conversation.id)} aria-label="Переименовать диалог"><Pencil size={12}/></button>
           <button className={"conversation-action " + (pinnedConversationIds.includes(conversation.id) ? "pinned" : "")} onClick={() => togglePinnedConversation(conversation.id)} aria-label={pinnedConversationIds.includes(conversation.id) ? "Открепить диалог" : "Закрепить диалог"}><Star size={13}/></button>
           <button className="conversation-action delete" onClick={() => void deleteConversation(conversation.id)} aria-label="Удалить диалог"><Trash2 size={13}/></button>
         </div>)}
