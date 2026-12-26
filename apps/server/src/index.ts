@@ -56,12 +56,16 @@ const databaseReady = database
 
 async function loadTelegramHistory(key: string) {
   if (database && await databaseReady) {
-    const result = await database.query(
-      "SELECT messages FROM deepai_conversations WHERE channel = $1 AND conversation_id = $2",
-      ["telegram", key]
-    );
-    const parsed = z.array(messageSchema).safeParse(result.rows[0]?.messages ?? []);
-    return parsed.success ? parsed.data : [];
+    try {
+      const result = await database.query(
+        "SELECT messages FROM deepai_conversations WHERE channel = $1 AND conversation_id = $2",
+        ["telegram", key]
+      );
+      const parsed = z.array(messageSchema).safeParse(result.rows[0]?.messages ?? []);
+      return parsed.success ? parsed.data : [];
+    } catch (error) {
+      console.error("Could not load persisted Telegram history; using memory:", error);
+    }
   }
   return telegramHistory.get(key) ?? [];
 }
@@ -69,23 +73,28 @@ async function loadTelegramHistory(key: string) {
 async function saveTelegramHistory(key: string, messages: Array<{ role: "user" | "assistant"; content: string }>) {
   telegramHistory.set(key, messages);
   if (database && await databaseReady) {
-    await database.query(
-      `INSERT INTO deepai_conversations (channel, conversation_id, messages, updated_at)
-       VALUES ($1, $2, $3::jsonb, NOW())
-       ON CONFLICT (channel, conversation_id)
-       DO UPDATE SET messages = EXCLUDED.messages, updated_at = NOW()`,
-      ["telegram", key, JSON.stringify(messages)]
-    );
+    try {
+      await database.query(
+        `INSERT INTO deepai_conversations (channel, conversation_id, messages, updated_at)
+         VALUES ($1, $2, $3::jsonb, NOW())
+         ON CONFLICT (channel, conversation_id)
+         DO UPDATE SET messages = EXCLUDED.messages, updated_at = NOW()`,
+        ["telegram", key, JSON.stringify(messages)]
+      );
+    } catch (error) {
+      console.error("Could not persist Telegram history; keeping it in memory:", error);
+    }
   }
 }
 
-app.get("/api/health", (_req, res) => {
+app.get("/api/health", async (_req, res) => {
   res.json({
     ok: true,
     service: "deepai-api",
     model,
     openaiConfigured: Boolean(openai),
-    telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN)
+    telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
+    persistentStorage: await databaseReady
   });
 });
 
