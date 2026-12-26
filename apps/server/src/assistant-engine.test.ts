@@ -73,7 +73,12 @@ test("large images receive a larger visual-token allowance", () => {
   assert.ok(large > small);
 });
 
-test("web search tool is opt-in and uses the Responses API tool name", () => {
-  assert.deepEqual(getAssistantTools(false), []);
-  assert.deepEqual(getAssistantTools(true), [{ type: "web_search" }]);
+test("web search and code interpreter tools are opt-in", () => {
+  assert.deepEqual(getAssistantTools(false, false), []);
+  assert.deepEqual(getAssistantTools(true, false), [{ type: "web_search" }]);
+  assert.deepEqual(getAssistantTools(false, true), [{ type: "code_interpreter", container: { type: "auto" } }]);
+  assert.deepEqual(getAssistantTools(true, true), [
+    { type: "web_search" },
+    { type: "code_interpreter", container: { type: "auto" } }
+  ]);
 });
