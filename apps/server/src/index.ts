@@ -144,7 +144,7 @@ function limitConcurrentGenerations(req: express.Request, res: express.Response,
 }
 app.use(["/api/chat", "/api/chat/stream"], limitConcurrentGenerations);
 
-function inputWithinLimit(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[] }>) {
+function inputWithinLimit(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>) {
   return estimateInputTokens(messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT)) <= limits.inputTokens;
 }
 
