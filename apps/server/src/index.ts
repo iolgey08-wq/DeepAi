@@ -88,7 +88,7 @@ function requireAccess(req: express.Request, res: express.Response, next: expres
 
 app.use(["/api/chat", "/api/chat/stream"], requireAccess);
 
-type UsageRecord = { day: string; requests: number; estimatedInputTokens: number; estimatedOutputTokens: number };
+type UsageRecord = { day: string; requests: number; inputTokens: number; outputTokens: number };
 const usageByIp = new Map<string, UsageRecord>();
 function currentUsageKey(req: express.Request) {
   return req.ip || req.socket.remoteAddress || "unknown";
@@ -98,7 +98,7 @@ function getUsage(req: express.Request) {
   const day = new Date().toISOString().slice(0, 10);
   let record = usageByIp.get(key);
   if (!record || record.day !== day) {
-    record = { day, requests: 0, estimatedInputTokens: 0, estimatedOutputTokens: 0 };
+    record = { day, requests: 0, inputTokens: 0, outputTokens: 0 };
     usageByIp.set(key, record);
   }
   if (usageByIp.size > 10_000) {
@@ -113,13 +113,12 @@ function trackRequestUsage(req: express.Request, res: express.Response, next: ex
     return res.status(429).json({ error: "Достигнут дневной лимит запросов. Попробуйте завтра." });
   }
   record.requests += 1;
-  if (Array.isArray(req.body?.messages)) {
-    record.estimatedInputTokens += Math.ceil(Buffer.byteLength(JSON.stringify(req.body.messages), "utf8") / 3);
-  }
   next();
 }
-function trackOutputUsage(req: express.Request, text: string) {
-  getUsage(req).estimatedOutputTokens += Math.ceil(Buffer.byteLength(text, "utf8") / 3);
+function trackModelUsage(req: express.Request, inputTokens?: number, outputTokens?: number) {
+  const record = getUsage(req);
+  if (typeof inputTokens === "number" && Number.isFinite(inputTokens)) record.inputTokens += inputTokens;
+  if (typeof outputTokens === "number" && Number.isFinite(outputTokens)) record.outputTokens += outputTokens;
 }
 app.use(["/api/chat", "/api/chat/stream"], trackRequestUsage);
 
@@ -331,8 +330,8 @@ app.get("/api/usage", requireAccess, (req, res) => {
   res.json({
     dateUtc: record.day,
     requests: record.requests,
-    estimatedInputTokens: record.estimatedInputTokens,
-    estimatedOutputTokens: record.estimatedOutputTokens,
+    inputTokens: record.inputTokens,
+    outputTokens: record.outputTokens,
     activeGenerations: activeGenerations.get(currentUsageKey(req)) ?? 0,
     limits
   });
@@ -360,7 +359,7 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
     input: toResponsesInput(messages),
     max_output_tokens: limits.outputTokens
   });
-  return response.output_text?.trim() || "Не удалось получить текстовый ответ. Попробуйте ещё раз.";
+  return { text: response.output_text?.trim() || "Не удалось получить текстовый ответ. Попробуйте ещё раз.", usage: response.usage };
 }
 
 app.post("/api/chat", async (req, res) => {
@@ -368,9 +367,9 @@ app.post("/api/chat", async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
   if (!inputWithinLimit(parsed.data.messages)) return res.status(413).json({ error: `Слишком большой контекст. Максимум около ${limits.inputTokens.toLocaleString("ru-RU")} входных токенов.` });
   try {
-    const reply = await generateReply(parsed.data.messages);
-    trackOutputUsage(req, reply);
-    res.json({ reply, model });
+    const result = await generateReply(parsed.data.messages);
+    trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens);
+    res.json({ reply: result.text, model });
   } catch (error) {
     console.error("Chat request failed:", error);
     const message = error instanceof Error ? error.message : "Unknown server error";
@@ -405,9 +404,9 @@ app.post("/api/chat/stream", async (req, res) => {
     for await (const event of stream) {
       if (res.destroyed) break;
       if (event.type === "response.output_text.delta") {
-        trackOutputUsage(req, event.delta);
         res.write(`data: ${JSON.stringify({ delta: event.delta })}\n\n`);
       } else if (event.type === "response.completed") {
+        trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens);
         res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`);
       } else if (event.type === "response.failed") {
         res.write(`data: ${JSON.stringify({ error: "Модель не смогла завершить ответ" })}\n\n`);
@@ -459,7 +458,8 @@ if (telegramToken) {
     try {
       const history = await loadTelegramHistory(historyKey);
       history.push({ role: "user", content: text });
-      const reply = await generateReply(history.slice(-20));
+      const result = await generateReply(history.slice(-20));
+      const reply = result.text;
       history.push({ role: "assistant", content: reply });
       await saveTelegramHistory(historyKey, history.slice(-20));
       for (let offset = 0; offset < reply.length; offset += 4000) {
