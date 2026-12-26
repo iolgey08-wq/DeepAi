@@ -140,8 +140,8 @@ function isAdminAuthenticated(req: express.Request) {
   return isAuthenticated(req) && verifyAdminSessionToken(getAdminSessionToken(req), sessionSecret);
 }
 
-app.post("/api/admin/unlock", express.json({ limit: "16kb" }), adminUnlockLimiter, (req, res) => {
-  if (!isAuthenticated(req)) return res.status(401).json({ error: "Сначала войдите в DeepAi" });
+app.post("/api/admin/unlock", express.json({ limit: "16kb" }), adminUnlockLimiter, async (req, res) => {
+  if (!isAuthenticated(req) || !await accountIsActive(req)) return res.status(401).json({ error: "Сначала войдите в активный аккаунт DeepAi" });
   const code = typeof req.body?.code === "string" ? req.body.code : "";
   if (!verifyAdminUnlockCode(code, adminUnlockCode)) {
     return res.status(403).json({ error: "Неверный код доступа или администрирование не настроено" });
@@ -185,8 +185,8 @@ async function requireAdmin(req: express.Request, res: express.Response, next: e
 }
 
 
-app.get("/api/auth/status", (req, res) => {
-  res.json({ required: Boolean(accessPassword || accountAuthEnabled), authenticated: isAuthenticated(req), mode: accountAuthEnabled ? "accounts" : "shared-password" });
+app.get("/api/auth/status", async (req, res) => {
+  res.json({ required: Boolean(accessPassword || accountAuthEnabled), authenticated: isAuthenticated(req) && await accountIsActive(req), mode: accountAuthEnabled ? "accounts" : "shared-password" });
 });
 
 app.post("/api/auth/login", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
@@ -254,7 +254,7 @@ app.post("/api/auth/logout", (_req, res) => {
 
 app.get("/api/auth/me", async (req, res) => {
   const accountId = getAccountId(req);
-  if (!accountId || !database || !await databaseReady) return res.status(401).json({ error: "Требуется аккаунт DeepAi" });
+  if (!accountId || !database || !await databaseReady || !await accountIsActive(req)) return res.status(401).json({ error: "Требуется активный аккаунт DeepAi" });
   try {
     const result = await database.query("SELECT email, created_at FROM deepai_users WHERE id = $1 AND status = 'active' LIMIT 1", [accountId]);
     const user = result.rows[0] as { email?: string; created_at?: Date | string } | undefined;
