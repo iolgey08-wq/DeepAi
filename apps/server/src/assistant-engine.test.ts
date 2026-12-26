@@ -1,0 +1,49 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { assistantInstructions, estimateInputTokens, getAssistantInstructions, toResponsesInput } from "./assistant-engine.js";
+
+test("assistant instructions use real section line breaks", () => {
+  assert.match(assistantInstructions, /IDENTITY\n/);
+  assert.match(assistantInstructions, /ACCURACY AND HONESTY/);
+});
+
+test("operator guidance is appended without replacing core rules", () => {
+  const prompt = getAssistantInstructions("Prefer concise answers");
+  assert.ok(prompt.startsWith(assistantInstructions));
+  assert.ok(prompt.includes("\n\nADDITIONAL OPERATOR GUIDANCE\nPrefer concise answers"));
+});
+
+test("operator guidance is capped at 8,000 characters", () => {
+  const prompt = getAssistantInstructions("x".repeat(9000));
+  assert.equal(prompt.length - (assistantInstructions.length + "\n\nADDITIONAL OPERATOR GUIDANCE\n".length), 8000);
+});
+
+test("text and image inputs are converted to Responses API content blocks", () => {
+  const input = toResponsesInput([{
+    role: "user",
+    content: "What is in this picture?",
+    images: ["data:image/png;base64,AAAA"]
+  }]);
+  assert.equal(input[0].role, "user");
+  assert.deepEqual(input[0].content, [
+    { type: "input_text", text: "What is in this picture?" },
+    { type: "input_image", image_url: "data:image/png;base64,AAAA", detail: "auto" }
+  ]);
+});
+
+test("image-only messages omit an empty text block", () => {
+  const input = toResponsesInput([{
+    role: "user",
+    content: "",
+    images: ["data:image/webp;base64,AAAA"]
+  }]);
+  assert.deepEqual(input[0].content, [
+    { type: "input_image", image_url: "data:image/webp;base64,AAAA", detail: "auto" }
+  ]);
+});
+
+test("input estimator does not count Base64 payload bytes as text tokens", () => {
+  const short = estimateInputTokens([{ role: "user", content: "describe", images: ["data:image/png;base64,AAAA"] }]);
+  const long = estimateInputTokens([{ role: "user", content: "describe", images: ["data:image/png;base64," + "A".repeat(100_000)] }]);
+  assert.equal(short, long);
+});
