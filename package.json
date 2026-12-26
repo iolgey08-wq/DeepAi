@@ -1,0 +1,13 @@
+{
+  "name": "deepai",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @deepai/server --filter @deepai/web dev",
+    "build": "pnpm --filter @deepai/server build && pnpm --filter @deepai/web build",
+    "start": "pnpm --filter @deepai/server start",
+    "typecheck": "pnpm --recursive typecheck"
+  },
+  "engines": { "node": ">=20" }
+}
