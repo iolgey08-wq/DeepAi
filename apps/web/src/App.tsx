@@ -12,7 +12,15 @@ export default function App() {
   const [messages, setMessages] = useState<Message[]>(() => {
     try {
       const saved = localStorage.getItem("deepai-chat-history");
-      return saved ? JSON.parse(saved) as Message[] : [];
+      if (!saved) return [];
+      const parsed: unknown = JSON.parse(saved);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((item): item is Message =>
+        item !== null &&
+        typeof item === "object" &&
+        (item.role === "user" || item.role === "assistant") &&
+        typeof item.content === "string"
+      ).slice(-100);
     } catch {
       return [];
     }
