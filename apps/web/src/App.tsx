@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Bot, FileText, Menu, Paperclip, Plus, Search, Send, Sparkles, Square, Star, Trash2, User, Wifi, WifiOff, X } from "lucide-react";
+import { Bot, Copy, FileText, Menu, Paperclip, Plus, Search, Send, Sparkles, Square, Star, Trash2, User, Wifi, WifiOff, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -368,6 +368,14 @@ export default function App() {
     setAuthenticated(false);
   }
 
+  async function copyMessage(content: string) {
+    try {
+      await navigator.clipboard.writeText(content);
+    } catch {
+      setAttachmentError("Не удалось скопировать ответ. Проверьте разрешение буфера обмена.");
+    }
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     void send();
@@ -414,7 +422,7 @@ export default function App() {
           <div className="hero-orb"><span className="hero-glyph" aria-hidden="true" /></div>
           <h1 className="welcome-title">привет! что делаем?</h1>
           <div className="suggestions">{suggestions.map((item) => <button key={item} onClick={() => void send(item)}>{item}<span>↗</span></button>)}</div>
-        </div> : <div className="messages">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div>{message.files?.map((file) => <div className="message-attachment" key={file.filename}><FileText size={14}/><span>{file.filename}</span></div>)}{message.images?.map((src, imageIndex) => <img className="message-image" key={imageIndex} src={src} alt="Прикреплённое изображение" />)}<div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div></div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
+        </div> : <div className="messages">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div>{message.files?.map((file) => <div className="message-attachment" key={file.filename}><FileText size={14}/><span>{file.filename}</span></div>)}{message.images?.map((src, imageIndex) => <img className="message-image" key={imageIndex} src={src} alt="Прикреплённое изображение" />)}<div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>{message.role === "assistant" && message.content && <div className="message-actions"><button type="button" onClick={() => void copyMessage(message.content)}><Copy size={13}/> Копировать</button></div>}</div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
       </div>
       <footer className="composer-wrap">{attachmentError && <div className="attachment-error">{attachmentError}</div>}{pendingFiles.length > 0 && <div className="attachment-tray">{pendingFiles.map((file, index) => <div className="attachment-chip" key={file.name + index}>{file.kind === "image" ? <span>Изображение</span> : <FileText size={13}/>}<span>{file.name}</span><button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Удалить вложение">×</button></div>)}</div>}<form className="composer" onSubmit={submit}><input ref={fileInputRef} className="file-input" type="file" multiple accept=".pdf,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/pdf,text/plain,text/csv,application/json" onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /><button className="attach-button" type="button" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файлы"><Paperclip size={18}/></button><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim() && pendingFiles.length === 0} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
     </section>
