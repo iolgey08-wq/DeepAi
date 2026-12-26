@@ -98,7 +98,7 @@ if (telegramToken) {
 const webDist = resolve(process.cwd(), "apps/web/dist");
 if (existsSync(webDist)) {
   app.use(express.static(webDist));
-  app.get("*", (_req, res) => res.sendFile(resolve(webDist, "index.html")));
+  app.get("/{*splat}", (_req, res) => res.sendFile(resolve(webDist, "index.html")));
 }
 
 app.listen(port, "0.0.0.0", () => {
