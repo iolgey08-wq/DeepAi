@@ -8,7 +8,8 @@
     "build": "pnpm --filter @deepai/server build && pnpm --filter @deepai/web build",
     "start": "pnpm --filter @deepai/server start",
     "typecheck": "pnpm --recursive typecheck",
-    "android:sync": "pnpm --filter @deepai/web build && pnpm --filter @deepai/web exec cap sync android"
+    "android:sync": "pnpm --filter @deepai/web build && pnpm --filter @deepai/web exec cap sync android",
+    "telegram:webhook": "node scripts/set-telegram-webhook.mjs"
   },
   "engines": {
     "node": ">=20"
