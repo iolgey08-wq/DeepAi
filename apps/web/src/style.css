@@ -154,3 +154,16 @@ button{color:inherit}
 
 .auth-toggle{padding:7px 10px!important;border:0!important;background:transparent!important;color:#aaa!important;font-size:12px!important;font-weight:500!important}
 .auth-toggle:hover{color:#fff!important}
+
+.file-input{display:none}
+.attach-button{width:35px;height:35px;flex:0 0 35px;display:grid;place-items:center;border:1px solid #383838;border-radius:10px;background:#1b1b1b;color:#cfcfcf;cursor:pointer}
+.attach-button:hover{border-color:#777;background:#242424;color:#fff}
+.attachment-tray{width:min(790px,100%);display:flex;flex-wrap:wrap;gap:7px;margin:0 auto 9px}
+.attachment-chip{max-width:100%;display:flex;align-items:center;gap:7px;padding:7px 9px;border:1px solid #363636;border-radius:9px;background:#151515;color:#cfcfcf;font-size:10px}
+.attachment-chip>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attachment-chip button{width:18px;height:18px;border:0;border-radius:5px;background:#292929;color:#ddd;cursor:pointer}
+.attachment-error{width:min(790px,100%);margin:0 auto 8px;color:#ccc;font-size:11px}
+.message-attachment{display:inline-flex;align-items:center;gap:7px;max-width:100%;margin:0 8px 10px 0;padding:7px 10px;border:1px solid #383838;border-radius:8px;background:#171717;color:#ccc;font-size:11px}
+.message-attachment span{overflow-wrap:anywhere}
+.message-image{display:block;max-width:min(100%,480px);max-height:360px;margin:8px 0 12px;border:1px solid #333;border-radius:11px;object-fit:contain;background:#0b0b0b}
+@media(max-width:700px){.attach-button{width:32px;height:32px;flex-basis:32px}.composer{gap:7px;padding-left:10px}.message-image{max-height:280px}}
