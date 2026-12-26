@@ -40,7 +40,7 @@ const configuredSessionSecret = process.env.SESSION_SECRET;
 if (accessPassword && accessPassword.length > 256) {
   throw new Error("APP_ACCESS_PASSWORD must not exceed 256 characters");
 }
-if (process.env.NODE_ENV === "production" && (!accessPassword || accessPassword.length < 12)) {
+if (process.env.NODE_ENV === "production" && !process.env.DATABASE_URL && (!accessPassword || accessPassword.length < 12)) {
   throw new Error("APP_ACCESS_PASSWORD must contain at least 12 characters in production");
 }
 if (process.env.NODE_ENV === "production" && (!configuredSessionSecret || configuredSessionSecret.length < 32)) {
