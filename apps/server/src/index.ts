@@ -964,9 +964,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
 app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
-  let selectedModel: string;
-  try { selectedModel = resolveRequestedModel(modelRegistry, parsed.data.model).id; }
-  catch { return res.status(400).json({ error: "Выбранная модель не включена в конфигурацию сервера" }); }
+  const selectedModel = model;
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
   const fittedContext = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
