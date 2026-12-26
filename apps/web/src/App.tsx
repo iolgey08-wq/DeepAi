@@ -1,11 +1,20 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Bot, Menu, Plus, Send, Sparkles, User, Wifi, WifiOff, X } from "lucide-react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 type Message = { role: "user" | "assistant"; content: string };
 const suggestions = ["Объясни сложную тему простыми словами", "Помоги написать и проверить код", "Составь план обучения на неделю"];
 
 export default function App() {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<Message[]>(() => {
+    try {
+      const saved = localStorage.getItem("deepai-chat-history");
+      return saved ? JSON.parse(saved) as Message[] : [];
+    } catch {
+      return [];
+    }
+  });
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [online, setOnline] = useState<boolean | null>(null);
@@ -16,6 +25,9 @@ export default function App() {
     fetch("/api/health").then((r) => setOnline(r.ok)).catch(() => setOnline(false));
   }, []);
   useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, busy]);
+  useEffect(() => {
+    try { localStorage.setItem("deepai-chat-history", JSON.stringify(messages)); } catch { /* storage may be unavailable */ }
+  }, [messages]);
 
   async function send(text = draft) {
     const value = text.trim();
@@ -62,7 +74,7 @@ export default function App() {
           <h1>Привет! Я <span>DeepAi</span>.</h1>
           <p>Помогаю думать, создавать, разбираться в сложном и превращать идеи в результат.</p>
           <div className="suggestions">{suggestions.map((item) => <button key={item} onClick={() => void send(item)}>{item}<span>↗</span></button>)}</div>
-        </div> : <div className="messages">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div><div className="message-text">{message.content}</div></div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
+        </div> : <div className="messages">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div><div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div></div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
       </div>
       <footer className="composer-wrap"><form className="composer" onSubmit={submit}><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." rows={1} /><button className="send" disabled={!draft.trim() || busy} aria-label="Отправить"><Send size={18}/></button></form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div></footer>
     </section>
