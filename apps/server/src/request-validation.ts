@@ -1,12 +1,21 @@
 import { z } from "zod";
 
+function isValidBase64DataUrl(value: string, mimePattern: RegExp, maxBytes: number) {
+  const match = /^data:([^;,]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match || !mimePattern.test(match[1])) return false;
+  const encoded = match[2];
+  if (encoded.length % 4 !== 0) return false;
+  const decoded = Buffer.from(encoded, "base64");
+  return decoded.length <= maxBytes && decoded.toString("base64") === encoded;
+}
+
 export const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string().max(20000),
-  images: z.array(z.string().max(5_600_000).refine((value) => /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 4 * 1024 * 1024)).max(4).optional(),
+  images: z.array(z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^image\/(?:png|jpeg|webp)$/, 4 * 1024 * 1024))).max(4).optional(),
   files: z.array(z.object({
     filename: z.string().min(1).max(120).regex(/^[A-Za-z0-9 _().-]+\.(?:pdf|txt|md|csv|json)$/i),
-    data: z.string().max(5_600_000).refine((value) => /^data:(?:application\/pdf|text\/plain|text\/markdown|text\/csv|application\/json);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 4 * 1024 * 1024)
+    data: z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^(?:application\/pdf|text\/plain|text\/markdown|text\/csv|application\/json)$/, 4 * 1024 * 1024))
   }).superRefine((file, context) => {
     const extension = file.filename.split(".").pop()?.toLowerCase();
     const mime = file.data.slice(5, file.data.indexOf(";"));
@@ -22,12 +31,12 @@ export const messageSchema = z.object({
     }
   })).max(2).optional(),
   audio: z.object({
-    data: z.string().max(22_400_000).refine((value) => /^data:audio\/(?:mpeg|mp4|wav|webm|ogg|pcm);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 16 * 1024 * 1024),
+    data: z.string().max(22_400_000).refine((value) => isValidBase64DataUrl(value, /^audio\/(?:mpeg|mp4|wav|webm|ogg|pcm)$/, 16 * 1024 * 1024)),
     sampleRate: z.number().int().min(8000).max(48000).optional()
   }).refine((audio) => audio.data.startsWith("data:audio/pcm;") ? Boolean(audio.sampleRate) : audio.sampleRate === undefined).optional(),
   video: z.object({
     filename: z.string().min(1).max(120).regex(/^[A-Za-z0-9 _().-]+\.mp4$/i),
-    data: z.string().max(16_800_000).refine((value) => /^data:video\/mp4;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 12 * 1024 * 1024)
+    data: z.string().max(16_800_000).refine((value) => isValidBase64DataUrl(value, /^video\/mp4$/, 12 * 1024 * 1024))
   }).optional()
 }).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length) || Boolean(message.audio) || Boolean(message.video), "Message must contain text or an attachment").refine((message) => !(message.images?.length || message.files?.length || message.audio || message.video) || message.role === "user", "Attachments are only supported on user messages");
 function validateConversationAttachments(messages: z.infer<typeof messageSchema>[], context: z.RefinementCtx) {
