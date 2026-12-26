@@ -152,6 +152,14 @@ test("daily token budgets reserve requested input and output tokens", () => {
     inputUsed: 0, outputUsed: 500, estimatedInput: 1,
     dailyInputLimit: 1000, dailyOutputLimit: 500, requestOutputLimit: 400
   }).allowed, false);
+  assert.equal(calculateDailyTokenBudget({
+    inputUsed: 0, outputUsed: 485, estimatedInput: 1,
+    dailyInputLimit: 1000, dailyOutputLimit: 500, requestOutputLimit: 400
+  }).allowed, false);
+  assert.equal(calculateDailyTokenBudget({
+    inputUsed: 0, outputUsed: 484, estimatedInput: 1,
+    dailyInputLimit: 1000, dailyOutputLimit: 500, requestOutputLimit: 400
+  }).allowed, true);
 });
 
 
