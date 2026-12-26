@@ -169,6 +169,24 @@ const database = process.env.DATABASE_URL
     })
   : null;
 const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string }>>();
+type TelegramQuota = { day: string; daily: number; minuteStartedAt: number; minute: number; active: number };
+const telegramQuotas = new Map<string, TelegramQuota>();
+function getTelegramQuota(key: string) {
+  const now = Date.now();
+  const day = new Date(now).toISOString().slice(0, 10);
+  let quota = telegramQuotas.get(key);
+  if (!quota) {
+    quota = { day, daily: 0, minuteStartedAt: now, minute: 0, active: 0 };
+    telegramQuotas.set(key, quota);
+  }
+  if (quota.day !== day) { quota.day = day; quota.daily = 0; }
+  if (now - quota.minuteStartedAt >= 60_000) { quota.minuteStartedAt = now; quota.minute = 0; }
+  if (telegramQuotas.size > 5_000) {
+    const oldest = telegramQuotas.keys().next().value;
+    if (oldest) telegramQuotas.delete(oldest);
+  }
+  return quota;
+}
 const databaseReady = database
   ? database.query(`
       CREATE TABLE IF NOT EXISTS deepai_conversations (
@@ -366,6 +384,18 @@ if (telegramToken) {
       await ctx.reply("Привет! Я DeepAi на базе GPT-6.3 Astra. Напиши свой вопрос.");
       return;
     }
+    const quota = getTelegramQuota(historyKey);
+    if (quota.minute >= limits.perMinute || quota.daily >= limits.perDay) {
+      await ctx.reply(quota.daily >= limits.perDay ? "Достигнут дневной лимит 500 запросов. Попробуйте завтра." : "Слишком много запросов. Подождите минуту.");
+      return;
+    }
+    if (quota.active >= limits.concurrent) {
+      await ctx.reply("Уже выполняются три генерации. Дождитесь завершения ответа.");
+      return;
+    }
+    quota.minute += 1;
+    quota.daily += 1;
+    quota.active += 1;
     await ctx.replyWithChatAction("typing");
     try {
       const history = await loadTelegramHistory(historyKey);
@@ -379,6 +409,8 @@ if (telegramToken) {
     } catch (error) {
       console.error("Telegram request failed:", error);
       await ctx.reply("Сейчас не удалось получить ответ. Попробуй немного позже.");
+    } finally {
+      quota.active = Math.max(0, quota.active - 1);
     }
   });
 
