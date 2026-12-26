@@ -3,6 +3,7 @@ export type DeepAiMessage = {
   content: string;
   images?: string[];
   files?: Array<{ filename: string; data: string }>;
+  audio?: { data: string; sampleRate?: number };
 };
 
 export const assistantInstructions = [
@@ -34,7 +35,8 @@ export function estimateInputTokens(messages: DeepAiMessage[], instructions = as
   const textBytes = Buffer.byteLength(JSON.stringify(textOnly), "utf8") + Buffer.byteLength(instructions, "utf8");
   const imageAllowance = messages.reduce((total, message) => total + (message.images ?? []).reduce((sum, image) => sum + Math.ceil(image.length / 1_398_102) * 4096, 0), 0);
   const fileAllowance = messages.reduce((total, message) => total + (message.files ?? []).reduce((sum, file) => sum + Math.ceil(file.data.length / 1_398_102) * 4096, 0), 0);
-  return Math.ceil(textBytes / 3) + imageAllowance + fileAllowance;
+  const audioAllowance = messages.reduce((total, message) => total + (message.audio ? Math.ceil(message.audio.data.length / 1_398_102) * 4096 : 0), 0);
+  return Math.ceil(textBytes / 3) + imageAllowance + fileAllowance + audioAllowance;
 }
 
 export function toResponsesInput(messages: DeepAiMessage[]) {
@@ -51,7 +53,12 @@ export function toResponsesInput(messages: DeepAiMessage[]) {
         type: "input_file" as const,
         filename: file.filename,
         file_data: file.data
-      }))
+      })),
+      ...(message.audio ? [{
+        type: "input_audio" as const,
+        audio_url: message.audio.data,
+        ...(message.audio.sampleRate ? { format: { type: "audio/pcm" as const, sample_rate: message.audio.sampleRate } } : {})
+      }] : [])
     ]
   }));
 }
