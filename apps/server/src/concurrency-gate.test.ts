@@ -39,7 +39,10 @@ test("release is idempotent and removes empty key counters", () => {
   }
   assert.equal(gate.getActive("user-a"), 0);
   assert.equal(gate.totalActive, 0);
-  assert.equal(gate.acquire("user-b").ok, true);
+  const next = gate.acquire("user-b");
+  assert.equal(next.ok, true);
+  if (next.ok) next.release();
+  assert.equal(gate.totalActive, 0);
 });
 
 test("rejects invalid limits", () => {
