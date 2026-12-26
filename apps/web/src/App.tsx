@@ -17,6 +17,19 @@ function isMessage(value: unknown): value is Message {
   return (candidate.role === "user" || candidate.role === "assistant") && typeof candidate.content === "string";
 }
 
+function isImportMessage(value: unknown): value is Message {
+  if (!isMessage(value)) return false;
+  const candidate = value as unknown as Record<string, unknown>;
+  if (candidate.content.length > 20000) return false;
+  if (candidate.images !== undefined && (!Array.isArray(candidate.images) || candidate.images.length > 4 || candidate.images.some((item) => typeof item !== "string" || item.length > 5_600_000 || !/^data:image\/(?:png|jpeg|webp);base64,/.test(item)))) return false;
+  if (candidate.files !== undefined && (!Array.isArray(candidate.files) || candidate.files.length > 2 || candidate.files.some((item) => {
+    if (!item || typeof item !== "object") return true;
+    const file = item as Record<string, unknown>;
+    return typeof file.filename !== "string" || file.filename.length > 120 || !/^[\p{L}\p{N} _().-]+\.(?:pdf|txt|md|csv|json)$/iu.test(file.filename) || typeof file.data !== "string" || file.data.length > 5_600_000 || !/^data:(?:application\/pdf|text\/(?:plain|markdown|csv)|application\/json);base64,/.test(file.data);
+  }))) return false;
+  return true;
+}
+
 function loadConversations(): Conversation[] {
   try {
     const raw = localStorage.getItem("deepai-conversations");
@@ -534,7 +547,7 @@ export default function App() {
         typeof item.id === "string" && item.id.length > 0 && item.id.length <= 128 &&
         typeof item.title === "string" && item.title.length <= 200 &&
         typeof item.updatedAt === "number" && Number.isFinite(item.updatedAt) &&
-        Array.isArray(item.messages) && item.messages.length <= 60 && item.messages.every(isMessage)
+        Array.isArray(item.messages) && item.messages.length <= 60 && item.messages.every(isImportMessage) && (item.projectId === undefined || item.projectId === null || (typeof item.projectId === "string" && item.projectId.length <= 128))
       ).slice(0, 30);
       const importedProjects = data.projects.filter((item): item is Project =>
         item !== null && typeof item === "object" &&
