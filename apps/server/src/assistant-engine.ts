@@ -41,6 +41,25 @@ export function estimateInputTokens(messages: DeepAiMessage[], instructions = as
   return Math.ceil(textBytes / 3) + imageAllowance + fileAllowance + audioAllowance + videoAllowance;
 }
 
+export function fitConversationToInputBudget(
+  messages: DeepAiMessage[],
+  maxInputTokens: number,
+  instructions = assistantInstructions
+): { messages: DeepAiMessage[]; droppedMessages: number } | null {
+  if (messages.length === 0) return null;
+  let start = 0;
+  while (start < messages.length) {
+    const candidate = messages.slice(start);
+    if (estimateInputTokens(candidate, instructions) <= maxInputTokens) {
+      return { messages: candidate, droppedMessages: start };
+    }
+    if (start === messages.length - 1) break;
+    start += 1;
+    while (start < messages.length - 1 && messages[start].role !== "user") start += 1;
+  }
+  return null;
+}
+
 export function toResponsesInput(messages: DeepAiMessage[], videoFileIds: Array<string | undefined> = []) {
   return messages.map((message, index) => {
     const textContent = message.content ? [{ type: "input_text" as const, text: message.content }] : [];
