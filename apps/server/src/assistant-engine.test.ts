@@ -47,3 +47,21 @@ test("input estimator does not count Base64 payload bytes as text tokens", () =>
   const long = estimateInputTokens([{ role: "user", content: "describe", images: ["data:image/png;base64," + "A".repeat(100_000)] }]);
   assert.equal(short, long);
 });
+
+test("PDF and text files are converted to Responses API input_file blocks", () => {
+  const input = toResponsesInput([{
+    role: "user",
+    content: "Summarize this document",
+    files: [{ filename: "report.pdf", data: "data:application/pdf;base64,AAAA" }]
+  }]);
+  assert.deepEqual(input[0].content, [
+    { type: "input_text", text: "Summarize this document" },
+    { type: "input_file", filename: "report.pdf", file_data: "data:application/pdf;base64,AAAA" }
+  ]);
+});
+
+test("file Base64 payload size is not treated as ordinary text", () => {
+  const small = estimateInputTokens([{ role: "user", content: "summarize", files: [{ filename: "a.pdf", data: "data:application/pdf;base64,AAAA" }] }]);
+  const large = estimateInputTokens([{ role: "user", content: "summarize", files: [{ filename: "a.pdf", data: "data:application/pdf;base64," + "A".repeat(1_000_000) }] }]);
+  assert.ok(large > small);
+});
