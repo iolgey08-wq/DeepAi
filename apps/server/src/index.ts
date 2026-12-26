@@ -31,10 +31,14 @@ const openaiTimeoutMs = positiveInt(process.env.OPENAI_TIMEOUT_MS, 180_000);
 const openaiMaxRetries = nonNegativeInt(process.env.OPENAI_MAX_RETRIES, 2);
 const openai = apiKey ? new OpenAI({ apiKey, timeout: openaiTimeoutMs, maxRetries: openaiMaxRetries }) : null;
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
+const configuredSessionSecret = process.env.SESSION_SECRET;
 if (process.env.NODE_ENV === "production" && !accessPassword) {
   throw new Error("APP_ACCESS_PASSWORD must be configured before starting DeepAi in production");
 }
-const sessionSecret = process.env.SESSION_SECRET || randomBytes(32).toString("hex");
+if (process.env.NODE_ENV === "production" && (!configuredSessionSecret || configuredSessionSecret.length < 32)) {
+  throw new Error("SESSION_SECRET must contain at least 32 characters in production");
+}
+const sessionSecret = configuredSessionSecret || randomBytes(32).toString("hex");
 
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
