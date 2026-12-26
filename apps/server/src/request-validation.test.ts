@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { chatSchema, messageSchema } from "./request-validation.js";
+
+const image = "data:image/png;base64,AAAA";
+const pdf = "data:application/pdf;base64,AAAA";
+const audio = "data:audio/mpeg;base64,AAAA";
+const pcm = "data:audio/pcm;base64,AAAA";
+const video = { filename: "clip.mp4", data: "data:video/mp4;base64,AAAA" };
+
+test("accepts text-only and supported multimodal user messages", () => {
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Hello" }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", images: [image] }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "report.pdf", data: pdf }] }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", audio }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: pcm, sampleRate: 16000 } }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", video }).success, true);
+});
+
+test("rejects malformed or unsupported attachment MIME types", () => {
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", images: ["data:image/svg+xml;base64,AAAA"] }).success, false);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", files: [{ filename: "payload.exe", data: pdf }] }).success, false);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: "data:audio/unknown;base64,AAAA" } }).success, false);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", video: { filename: "clip.mov", data: video.data } }).success, false);
+});
+
+test("requires PCM sample rate and rejects sample rate on encoded audio", () => {
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: pcm } }).success, false);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: audio, sampleRate: 16000 } }).success, false);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: pcm, sampleRate: 16000 } }).success, true);
+});
+
+test("attachments are restricted to user messages and empty messages are rejected", () => {
+  assert.equal(messageSchema.safeParse({ role: "assistant", content: "", images: [image] }).success, false);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "  " }).success, false);
+});
+
+test("chat payload accepts at most one video and at most sixty messages", () => {
+  assert.equal(chatSchema.safeParse({ messages: [{ role: "user", content: "Analyze", video }] }).success, true);
+  assert.equal(chatSchema.safeParse({ messages: [{ role: "user", content: "A", video }, { role: "user", content: "B", video }] }).success, false);
+  assert.equal(chatSchema.safeParse({ messages: [] }).success, false);
+  assert.equal(chatSchema.safeParse({ messages: Array.from({ length: 61 }, () => ({ role: "user", content: "x" })) }).success, false);
+});
