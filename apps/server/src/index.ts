@@ -102,7 +102,15 @@ function createOwnerCookie() {
 }
 
 function ensureOwnerCookie(req: express.Request, res: express.Response) {
-  if (!getOwnerId(req)) res.append("Set-Cookie", createOwnerCookie());
+  const existingOwnerId = getOwnerId(req);
+  if (existingOwnerId) {
+    res.locals.ownerId = existingOwnerId;
+    return;
+  }
+  const ownerCookie = createOwnerCookie();
+  const ownerId = verifyOwnerToken(ownerCookie.match(/deepai_owner=([^;]+)/)?.[1] ?? "", sessionSecret);
+  if (ownerId) res.locals.ownerId = ownerId;
+  res.append("Set-Cookie", ownerCookie);
 }
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false });
@@ -249,17 +257,17 @@ function deleteCachedWebHistory(key: string) {
   webHistoryBytes = Math.max(0, webHistoryBytes - (webHistorySizes.get(key) ?? 0));
   webHistorySizes.delete(key);
 }
-function webOwnerKey(req: express.Request) {
-  const ownerId = getOwnerId(req);
+function webOwnerKey(req: express.Request, res: express.Response) {
+  const ownerId = res.locals.ownerId ?? getOwnerId(req);
   if (ownerId) return createHash("sha256").update(ownerId).digest("hex").slice(0, 24);
   return createHash("sha256").update(currentUsageKey(req)).digest("hex").slice(0, 24);
 }
-function webConversationKey(req: express.Request, id: string) {
-  return `${webOwnerKey(req)}:${id}`;
+function webConversationKey(req: express.Request, id: string, res: express.Response) {
+  return `${webOwnerKey(req, res)}:${id}`;
 }
 const conversationIdSchema = z.string().uuid();
 app.get("/api/conversations", requireAccess, async (req, res) => {
-  const prefix = `${webOwnerKey(req)}:`;
+  const prefix = `${webOwnerKey(req, res)}:`;
   if (database && await databaseReady) {
     try {
       const result = await database.query(
@@ -285,7 +293,7 @@ app.put("/api/conversations/:id", requireAccess, async (req, res) => {
   const id = conversationIdSchema.safeParse(req.params.id);
   const parsed = z.object({ messages: conversationMessagesSchema }).safeParse(req.body);
   if (!id.success || !parsed.success) return res.status(400).json({ error: "Некорректный диалог" });
-  const key = webConversationKey(req, id.data);
+  const key = webConversationKey(req, id.data, res);
   if (database && await databaseReady) {
     try {
       await database.query(
@@ -302,7 +310,7 @@ app.put("/api/conversations/:id", requireAccess, async (req, res) => {
            WHERE channel = $1 AND conversation_id LIKE $2
            ORDER BY updated_at DESC, conversation_id DESC OFFSET 30
          )`,
-        ["web", `${webOwnerKey(req)}:%`]
+        ["web", `${webOwnerKey(req, res)}:%`]
       );
     } catch (error) {
       logRequestError("web_history.save", error, res.locals.requestId);
@@ -316,7 +324,7 @@ app.put("/api/conversations/:id", requireAccess, async (req, res) => {
 app.delete("/api/conversations/:id", requireAccess, async (req, res) => {
   const id = conversationIdSchema.safeParse(req.params.id);
   if (!id.success) return res.status(400).json({ error: "Некорректный идентификатор диалога" });
-  const key = webConversationKey(req, id.data);
+  const key = webConversationKey(req, id.data, res);
   deleteCachedWebHistory(key);
   if (database && await databaseReady) {
     try {
