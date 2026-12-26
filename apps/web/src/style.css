@@ -263,3 +263,11 @@ button{color:inherit}
 .theme-light .admin-user-row button,.theme-light .admin-users-head button{background:#fff;border-color:#ccc;color:#333}
 
 .model-picker{max-width:min(38vw,260px);padding:5px 25px 5px 9px;border:1px solid #3b3b3b;border-radius:8px;background:#171717;color:#f1f1f1;font:inherit;font-weight:600;cursor:pointer;outline-offset:3px}.model-picker:disabled{opacity:.65;cursor:wait}.model-picker option{background:#171717;color:#fff}.theme-light .model-picker{background:#fff;color:#171717;border-color:#ccc}.theme-light .model-picker option{background:#fff;color:#171717}
+
+.tool-toggles{width:min(790px,100%);display:flex;flex-wrap:wrap;gap:7px;margin:0 auto 9px}
+.tool-toggles button{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid #383838;border-radius:20px;background:#111;color:#999;font:inherit;font-size:10px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.tool-toggles button:hover{border-color:#777;color:#eee}
+.tool-toggles button.active{border-color:#aaa;background:#e8e8e8;color:#111}
+.tool-toggles button:disabled{opacity:.5;cursor:wait}
+.theme-light .tool-toggles button{background:#fff;border-color:#ddd;color:#666}
+.theme-light .tool-toggles button.active{background:#171717;border-color:#171717;color:#fff}
