@@ -82,3 +82,28 @@ test("web search and code interpreter tools are opt-in", () => {
     { type: "code_interpreter", container: { type: "auto" } }
   ]);
 });
+
+test("audio recordings are converted to native input_audio blocks", () => {
+  const input = toResponsesInput([{
+    role: "user",
+    content: "Describe the sounds",
+    audio: { data: "data:audio/mpeg;base64,AAAA" }
+  }]);
+  assert.deepEqual(input[0].content, [
+    { type: "input_text", text: "Describe the sounds" },
+    { type: "input_audio", audio_url: "data:audio/mpeg;base64,AAAA" }
+  ]);
+});
+
+test("raw PCM audio carries its sample rate", () => {
+  const input = toResponsesInput([{
+    role: "user",
+    content: "Transcribe this",
+    audio: { data: "data:audio/pcm;base64,AAAA", sampleRate: 16000 }
+  }]);
+  assert.deepEqual(input[0].content[1], {
+    type: "input_audio",
+    audio_url: "data:audio/pcm;base64,AAAA",
+    format: { type: "audio/pcm", sample_rate: 16000 }
+  });
+});
