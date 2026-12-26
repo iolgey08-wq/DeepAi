@@ -744,7 +744,21 @@ if (telegramToken) {
     const text = ctx.message.text.trim();
     const historyKey = String(ctx.chat.id) + ":" + String(ctx.from?.id ?? ctx.chat.id);
     if (text.startsWith("/help")) {
-      await ctx.reply("Я умею отвечать на вопросы и помогать с задачами. Команда /reset очищает контекст диалога.");
+      await ctx.reply("Я умею отвечать на вопросы и помогать с задачами. Команда /usage показывает лимиты и расход, /reset очищает контекст диалога.");
+      return;
+    }
+    if (text.startsWith("/usage")) {
+      const quota = getTelegramQuota(historyKey);
+      const remainingInput = Math.max(0, limits.dailyInputTokens - quota.inputTokens - quota.reservedInputTokens);
+      const remainingOutput = Math.max(0, limits.dailyOutputTokens - quota.outputTokens - quota.reservedOutputTokens);
+      await ctx.reply([
+        "Использование DeepAi за текущие UTC-сутки:",
+        `Запросы: ${quota.daily}/${limits.perDay}`,
+        `Запросы за минуту: ${quota.minute}/${limits.perMinute}`,
+        `Входные токены: ${quota.inputTokens.toLocaleString("ru-RU")} (осталось примерно ${remainingInput.toLocaleString("ru-RU")})`,
+        `Выходные токены: ${quota.outputTokens.toLocaleString("ru-RU")} (осталось ${remainingOutput.toLocaleString("ru-RU")})`,
+        `Одновременные генерации в диалоге: ${quota.active}/${limits.concurrent}`
+      ].join("\\n"));
       return;
     }
     if (text.startsWith("/reset")) {
