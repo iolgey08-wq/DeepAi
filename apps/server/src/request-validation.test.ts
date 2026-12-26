@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chatSchema, messageSchema } from "./request-validation.js";
+import { chatSchema, imageGenerationSchema, messageSchema } from "./request-validation.js";
 
 const image = "data:image/png;base64,AAAA";
 const pdf = "data:application/pdf;base64,AAAA";
@@ -81,4 +81,12 @@ test("accepts opt-in web search and code interpreter flags", () => {
   assert.equal(chatSchema.safeParse({ messages, webSearch: true, codeInterpreter: true }).success, true);
   assert.equal(chatSchema.safeParse({ messages, webSearch: "yes" }).success, false);
   assert.equal(chatSchema.safeParse({ messages, codeInterpreter: 1 }).success, false);
+});
+
+
+test("validates bounded image generation prompts", () => {
+  assert.equal(imageGenerationSchema.safeParse({ prompt: "A quiet mountain lake at sunrise" }).success, true);
+  assert.equal(imageGenerationSchema.safeParse({ prompt: "   " }).success, false);
+  assert.equal(imageGenerationSchema.safeParse({ prompt: "x".repeat(4001) }).success, false);
+  assert.equal(imageGenerationSchema.safeParse({ prompt: 123 }).success, false);
 });
