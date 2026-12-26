@@ -19,10 +19,6 @@ services:
         generateValue: true
       - key: OPENAI_API_KEY
         sync: false
-      - key: OPENAI_MODEL
-        value: gpt-6.3-astra
-        sync: false
-        sync: false
       - key: OPENAI_REASONING_EFFORT
         value: high
       - key: OPENAI_TIMEOUT_MS
@@ -34,9 +30,9 @@ services:
       - key: CONVERSATION_RETENTION_DAYS
         value: "90"
       - key: DEEPAI_ENABLE_WEB_SEARCH
-        value: "false"
+        value: "true"
       - key: DEEPAI_ENABLE_CODE_INTERPRETER
-        value: "false"
+        value: "true"
       - key: DEEPAI_ENABLE_VIDEO_UNDERSTANDING
         value: "false"
       - key: TELEGRAM_BOT_TOKEN
