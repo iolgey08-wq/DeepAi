@@ -514,8 +514,9 @@ export default function App() {
       {selectedProjectId && <button type="button" className="add-to-project" onClick={moveActiveConversationToProject} disabled={!messages.length}>Переместить текущий чат в проект</button>}
       <div className="conversation-list">
         {visibleConversations.map((conversation, index) => {
-          const group = conversationDateGroup(conversation.updatedAt);
-          const previousGroup = index ? conversationDateGroup(visibleConversations[index - 1].updatedAt) : "";
+          const group = `${pinnedConversationIds.includes(conversation.id) ? "Закреплённые · " : ""}${conversationDateGroup(conversation.updatedAt)}`;
+          const previous = index ? visibleConversations[index - 1] : null;
+          const previousGroup = previous ? `${pinnedConversationIds.includes(previous.id) ? "Закреплённые · " : ""}${conversationDateGroup(previous.updatedAt)}` : "";
           return <React.Fragment key={conversation.id}>{group !== previousGroup && <div className="conversation-date-label">{group}</div>}<div className="conversation-row">
           <button className={"conversation-link " + (conversation.id === activeConversationId ? "active" : "")} onClick={() => { setTemporaryChat(false); setActiveConversationId(conversation.id); setMessages(conversation.messages); setMenuOpen(false); }}><span>{conversation.title}</span></button>
           <button className="conversation-action" onClick={() => renameConversation(conversation.id)} aria-label="Переименовать диалог"><Pencil size={12}/></button>
