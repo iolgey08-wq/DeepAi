@@ -216,7 +216,7 @@ const database = process.env.DATABASE_URL
       connectionString: process.env.DATABASE_URL,
       max: 5,
       connectionTimeoutMillis: 5000,
-      ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined
+      ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false" } : undefined
     })
   : null;
 database?.on("error", (error) => logRequestError("database.idle_client", error, "system", "warn"));
