@@ -838,7 +838,7 @@ if (telegramToken) {
         quota.inputTokens += result.usage?.input_tokens ?? estimatedInput;
         quota.outputTokens += result.usage?.output_tokens ?? reservation.outputTokens;
         const reply = result.incomplete
-          ? `${result.text}\\n\\n[Ответ мог быть неполным из-за ограничения длины.]`
+          ? `${result.text}\n\n[Ответ мог быть неполным из-за ограничения длины.]`
           : result.text;
         history.push({ role: "assistant", content: reply });
         await saveTelegramHistory(historyKey, history.slice(-20));
