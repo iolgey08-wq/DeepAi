@@ -167,7 +167,7 @@ async function accountIsActive(req: express.Request) {
   if (!accountId) return true;
   if (!database || !await databaseReady) return false;
   const cookie = req.headers.cookie ?? "";
-  const token = cookie.match(/(?:^|;\\s*)deepai_account=([^;]+)/)?.[1] ?? "";
+  const token = cookie.match(/(?:^|;\s*)deepai_account=([^;]+)/)?.[1] ?? "";
   const tokenVersion = getAccountSessionVersion(token, sessionSecret);
   if (tokenVersion === null) return false;
   try {
