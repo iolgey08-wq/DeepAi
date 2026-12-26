@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Bot, FileText, Menu, Paperclip, Plus, Send, Sparkles, Square, User, Wifi, WifiOff, X } from "lucide-react";
+import { Bot, FileText, Menu, Paperclip, Plus, Search, Send, Sparkles, Square, Star, Trash2, User, Wifi, WifiOff, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -38,6 +38,8 @@ const suggestions = ["Объясни сложную тему простыми с
 
 export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>(loadConversations);
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [pinnedConversationIds, setPinnedConversationIds] = useState<string[]>(() => { try { const raw = localStorage.getItem("deepai-pinned-conversations"); const parsed: unknown = raw ? JSON.parse(raw) : []; return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []; } catch { return []; } });
   const [activeConversationId, setActiveConversationId] = useState(() => localStorage.getItem("deepai-active-conversation") || crypto.randomUUID());
   const [messages, setMessages] = useState<Message[]>(() => {
     const activeId = localStorage.getItem("deepai-active-conversation");
@@ -178,6 +180,7 @@ export default function App() {
     setAdminDialogOpen(false);
   }
 
+  useEffect(() => { try { localStorage.setItem("deepai-pinned-conversations", JSON.stringify(pinnedConversationIds)); } catch { /* Optional preference */ } }, [pinnedConversationIds]);
   useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, busy]);
   useEffect(() => {
     setConversations((current) => {
@@ -346,6 +349,20 @@ export default function App() {
     }
   }
 
+  async function deleteConversation(id: string) {
+    setConversations((current) => current.filter((item) => item.id !== id));
+    setPinnedConversationIds((current) => current.filter((item) => item !== id));
+    void fetch("/api/conversations/" + encodeURIComponent(id), { method: "DELETE" }).catch(() => undefined);
+    if (activeConversationId === id) {
+      setActiveConversationId(crypto.randomUUID());
+      setMessages([]);
+    }
+  }
+
+  function togglePinnedConversation(id: string) {
+    setPinnedConversationIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [id, ...current]);
+  }
+
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     setAuthenticated(false);
@@ -370,12 +387,22 @@ export default function App() {
     </form>
   </main>;
 
+  const visibleConversations = conversations
+    .filter((conversation) => !historyQuery.trim() || conversation.title.toLowerCase().includes(historyQuery.trim().toLowerCase()) || conversation.messages.some((message) => message.content.toLowerCase().includes(historyQuery.trim().toLowerCase())))
+    .sort((a, b) => Number(pinnedConversationIds.includes(b.id)) - Number(pinnedConversationIds.includes(a.id)) || b.updatedAt - a.updatedAt);
+
   return <main className="shell">
     <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
       <div className="brand"><div className="brand-mark"><span className="brand-glyph" aria-hidden="true" /></div><span>Deep<span className="accent">Ai</span></span></div>
       <button className="new-chat" onClick={() => { setActiveConversationId(crypto.randomUUID()); setMessages([]); setMenuOpen(false); }}><Plus size={17} /> Новый чат</button>
+      <div className="history-search"><Search size={14}/><input value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder="Поиск по истории" aria-label="Поиск по истории диалогов"/></div>
       <div className="conversation-list">
-        {conversations.map((conversation) => <button key={conversation.id} className={"conversation-link " + (conversation.id === activeConversationId ? "active" : "")} onClick={() => { setActiveConversationId(conversation.id); setMessages(conversation.messages); setMenuOpen(false); }}><span>{conversation.title}</span></button>)}
+        {visibleConversations.map((conversation) => <div className="conversation-row" key={conversation.id}>
+          <button className={"conversation-link " + (conversation.id === activeConversationId ? "active" : "")} onClick={() => { setActiveConversationId(conversation.id); setMessages(conversation.messages); setMenuOpen(false); }}><span>{conversation.title}</span></button>
+          <button className={"conversation-action " + (pinnedConversationIds.includes(conversation.id) ? "pinned" : "")} onClick={() => togglePinnedConversation(conversation.id)} aria-label={pinnedConversationIds.includes(conversation.id) ? "Открепить диалог" : "Закрепить диалог"}><Star size={13}/></button>
+          <button className="conversation-action delete" onClick={() => void deleteConversation(conversation.id)} aria-label="Удалить диалог"><Trash2 size={13}/></button>
+        </div>)}
+        {visibleConversations.length === 0 && <div className="history-empty">{historyQuery ? "Ничего не найдено" : "Пока нет диалогов"}</div>}
       </div>
       <div className="side-bottom"><div className="model-chip"><span className="pulse" /> GPT-6.3 Astra</div><div className="side-caption">Ваш интеллектуальный помощник</div></div>
     </aside>
