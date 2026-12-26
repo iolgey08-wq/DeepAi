@@ -61,3 +61,7 @@ export function getAssistantInstructions(customPrompt?: string): string {
   if (!override) return assistantInstructions;
   return `${assistantInstructions}\n\nADDITIONAL OPERATOR GUIDANCE\n${override.slice(0, 8000)}`;
 }
+
+export function getAssistantTools(enableWebSearch = process.env.DEEPAI_ENABLE_WEB_SEARCH === "true") {
+  return enableWebSearch ? [{ type: "web_search" as const }] : [];
+}
