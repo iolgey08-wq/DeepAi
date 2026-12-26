@@ -1016,7 +1016,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
       reasoning: { effort: reasoningEffort },
       instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
       input: prepared.input,
-      tools: getAssistantTools(),
+      tools: requestTools,
       max_output_tokens: reservation.outputTokens,
       stream: true
     }, { signal: abortController.signal });
