@@ -378,7 +378,8 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
     },
     tools: {
       webSearch: process.env.DEEPAI_ENABLE_WEB_SEARCH === "true",
-      codeInterpreter: process.env.DEEPAI_ENABLE_CODE_INTERPRETER === "true"
+      codeInterpreter: process.env.DEEPAI_ENABLE_CODE_INTERPRETER === "true",
+      videoUnderstanding: process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING === "true"
     },
     limits
   });
