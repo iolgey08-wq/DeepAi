@@ -81,8 +81,6 @@ export default function App() {
   const [attachmentError, setAttachmentError] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<ServiceStatus>("checking");
-  const availableModels: AvailableModel[] = [{ id: "gpt-6.3-astra", label: "Astra 6.3", active: true }];
-  const selectedModel = "gpt-6.3-astra";
   const [menuOpen, setMenuOpen] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
   const [authRequired, setAuthRequired] = useState(false);
@@ -366,7 +364,7 @@ export default function App() {
       const response = await fetch("/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
-        body: JSON.stringify({ messages: next.slice(-60), ...(selectedModel ? { model: selectedModel } : {}) }),
+        body: JSON.stringify({ messages: next.slice(-60) }),
         signal: controller.signal
       });
       if (!response.ok) {
