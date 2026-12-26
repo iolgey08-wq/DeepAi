@@ -14,7 +14,7 @@ export const messageSchema = z.object({
   content: z.string().max(20000),
   images: z.array(z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^image\/(?:png|jpeg|webp)$/, 4 * 1024 * 1024))).max(4).optional(),
   files: z.array(z.object({
-    filename: z.string().min(1).max(120).regex(/^[A-Za-z0-9 _().-]+\.(?:pdf|txt|md|csv|json)$/i),
+    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt|md|csv|json)$/iu),
     data: z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^(?:application\/pdf|text\/plain|text\/markdown|text\/csv|application\/json)$/, 4 * 1024 * 1024))
   }).superRefine((file, context) => {
     const extension = file.filename.split(".").pop()?.toLowerCase();
@@ -35,7 +35,7 @@ export const messageSchema = z.object({
     sampleRate: z.number().int().min(8000).max(48000).optional()
   }).refine((audio) => audio.data.startsWith("data:audio/pcm;") ? Boolean(audio.sampleRate) : audio.sampleRate === undefined).optional(),
   video: z.object({
-    filename: z.string().min(1).max(120).regex(/^[A-Za-z0-9 _().-]+\.mp4$/i),
+    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.mp4$/iu),
     data: z.string().max(16_800_000).refine((value) => isValidBase64DataUrl(value, /^video\/mp4$/, 12 * 1024 * 1024))
   }).optional()
 }).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length) || Boolean(message.audio) || Boolean(message.video), "Message must contain text or an attachment").refine((message) => !(message.images?.length || message.files?.length || message.audio || message.video) || message.role === "user", "Attachments are only supported on user messages");
