@@ -62,6 +62,6 @@ test("PDF and text files are converted to Responses API input_file blocks", () =
 
 test("file Base64 payload size is not treated as ordinary text", () => {
   const small = estimateInputTokens([{ role: "user", content: "summarize", files: [{ filename: "a.pdf", data: "data:application/pdf;base64,AAAA" }] }]);
-  const large = estimateInputTokens([{ role: "user", content: "summarize", files: [{ filename: "a.pdf", data: "data:application/pdf;base64," + "A".repeat(1_000_000) }] }]);
+  const large = estimateInputTokens([{ role: "user", content: "summarize", files: [{ filename: "a.pdf", data: "data:application/pdf;base64," + "A".repeat(2_000_000) }] }]);
   assert.ok(large > small);
 });
