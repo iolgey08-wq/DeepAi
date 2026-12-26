@@ -19,8 +19,11 @@ export function createSessionToken(secret: string, now = Date.now()) {
 }
 
 export function verifySessionToken(token: string, secret: string, now = Date.now()) {
-  const [expiresAt, signature] = token.split(".");
-  if (!expiresAt || !signature || !/^\d+$/.test(expiresAt) || Number(expiresAt) < now) return false;
+  const parts = token.split(".");
+  if (parts.length !== 2) return false;
+  const [expiresAt, signature] = parts;
+  const expiry = Number(expiresAt);
+  if (!/^\d+$/.test(expiresAt) || !Number.isSafeInteger(expiry) || expiry < now || !signature) return false;
   return safeSignatureMatch(signature, sign(expiresAt, secret));
 }
 
@@ -32,8 +35,11 @@ export function createOwnerToken(secret: string, now = Date.now()) {
 }
 
 export function verifyOwnerToken(token: string, secret: string, now = Date.now()) {
-  const [ownerId, expiresAt, signature] = token.split(".");
-  if (!/^[a-f0-9]{32}$/.test(ownerId ?? "") || !expiresAt || !signature || !/^\d+$/.test(expiresAt) || Number(expiresAt) < now) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [ownerId, expiresAt, signature] = parts;
+  const expiry = Number(expiresAt);
+  if (!/^[a-f0-9]{32}$/.test(ownerId) || !/^\d+$/.test(expiresAt) || !Number.isSafeInteger(expiry) || expiry < now || !signature) return null;
   const expected = sign(`owner:${ownerId}:${expiresAt}`, secret);
   return safeSignatureMatch(signature, expected) ? ownerId : null;
 }
