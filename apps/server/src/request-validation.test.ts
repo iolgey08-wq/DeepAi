@@ -13,6 +13,7 @@ test("accepts text-only and supported multimodal user messages", () => {
   assert.equal(messageSchema.safeParse({ role: "user", content: "", images: [image] }).success, true);
   assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "report.pdf", data: pdf }] }).success, true);
   assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "документ.pdf", data: pdf }] }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "notes.txt", data: "data:text/plain;base64,AAAA" }] }).success, true);
   assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "../report.pdf", data: pdf }] }).success, false);
   const encodedAudio = messageSchema.safeParse({ role: "user", content: "", audio: { data: audio } });
   assert.equal(encodedAudio.success, true, JSON.stringify(encodedAudio));
@@ -25,6 +26,7 @@ test("rejects malformed or unsupported attachment MIME types", () => {
   assert.equal(messageSchema.safeParse({ role: "user", content: "", images: ["data:image/svg+xml;base64,AAAA"] }).success, false);
   assert.equal(messageSchema.safeParse({ role: "user", content: "", files: [{ filename: "payload.exe", data: pdf }] }).success, false);
   assert.equal(messageSchema.safeParse({ role: "user", content: "", files: [{ filename: "report.txt", data: pdf }] }).success, false);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", files: [{ filename: "notes.md", data: "data:text/markdown;base64,AAAA" }] }).success, false);
   assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: "data:audio/unknown;base64,AAAA" } }).success, false);
   assert.equal(messageSchema.safeParse({ role: "user", content: "", video: { filename: "clip.mov", data: video.data } }).success, false);
 });
