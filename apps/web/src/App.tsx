@@ -88,6 +88,7 @@ export default function App() {
   const activeRequest = useRef<AbortController | null>(null);
   const historyLoaded = useRef(false);
   const projectsLoaded = useRef(false);
+  const preferencesLoaded = useRef(false);
   const historySaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -471,6 +472,31 @@ export default function App() {
   useEffect(() => {
     try { localStorage.setItem("deepai-theme", theme); } catch { /* Optional preference */ }
   }, [theme]);
+  useEffect(() => {
+    if (authChecking || (authRequired && !authenticated)) return;
+    let cancelled = false;
+    fetch("/api/preferences").then(async (response) => response.ok ? response.json() as Promise<{ theme?: string; persistent?: boolean }> : null)
+      .then((data) => {
+        if (cancelled || !data?.persistent) return;
+        if (data.theme === "dark" || data.theme === "light") setTheme(data.theme);
+      })
+      .catch(() => undefined)
+      .finally(() => { if (!cancelled) preferencesLoaded.current = true; });
+    return () => { cancelled = true; };
+  }, [authChecking, authRequired, authenticated]);
+
+  useEffect(() => {
+    if (!preferencesLoaded.current || (authRequired && !authenticated)) return;
+    const timer = setTimeout(() => {
+      void fetch("/api/preferences", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme })
+      }).catch(() => undefined);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [theme, authRequired, authenticated]);
+
 
   function exportData() {
     const payload = {
