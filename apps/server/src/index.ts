@@ -45,7 +45,8 @@ const limits = {
   dailyOutputTokens: positiveInt(process.env.DAILY_OUTPUT_TOKEN_LIMIT, 250_000),
   inputTokens: positiveInt(process.env.MAX_INPUT_TOKENS, 32_000),
   outputTokens: positiveInt(process.env.MAX_OUTPUT_TOKENS, 8_000),
-  concurrent: positiveInt(process.env.MAX_CONCURRENT_GENERATIONS, 3)
+  concurrent: positiveInt(process.env.MAX_CONCURRENT_GENERATIONS, 3),
+  telegramConcurrent: positiveInt(process.env.MAX_CONCURRENT_TELEGRAM_GENERATIONS, 20)
 };
 const chatRateLimiter = rateLimit({ windowMs: 60_000, limit: limits.perMinute, standardHeaders: "draft-8", legacyHeaders: false });
 
@@ -289,6 +290,7 @@ app.delete("/api/conversations/:id", requireAccess, async (req, res) => {
 const telegramHistory = new BoundedCache<Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>>(2000, 16 * 1024 * 1024);
 type TelegramQuota = { day: string; daily: number; minuteStartedAt: number; minute: number; active: number; inputTokens: number; outputTokens: number; reservedInputTokens: number; reservedOutputTokens: number };
 const telegramQuotas = new Map<string, TelegramQuota>();
+let telegramActiveGenerations = 0;
 function getTelegramQuota(key: string) {
   const now = Date.now();
   const day = new Date(now).toISOString().slice(0, 10);
@@ -303,8 +305,8 @@ function getTelegramQuota(key: string) {
   }
   if (now - quota.minuteStartedAt >= 60_000) { quota.minuteStartedAt = now; quota.minute = 0; }
   if (telegramQuotas.size > 5_000) {
-    const oldest = telegramQuotas.keys().next().value;
-    if (oldest) telegramQuotas.delete(oldest);
+    const oldestInactive = [...telegramQuotas.entries()].find(([, candidate]) => candidate.active === 0);
+    if (oldestInactive) telegramQuotas.delete(oldestInactive[0]);
   }
   return quota;
 }
@@ -686,14 +688,19 @@ if (telegramToken) {
       return;
     }
     if (quota.active >= limits.concurrent) {
-      await ctx.reply("Уже выполняются три генерации. Дождитесь завершения ответа.");
+      await ctx.reply(`Уже выполняются ${limits.concurrent} генерации в этом диалоге. Дождитесь завершения ответа.`);
+      return;
+    }
+    if (telegramActiveGenerations >= limits.telegramConcurrent) {
+      await ctx.reply("Сейчас сервер обрабатывает максимальное число запросов Telegram. Попробуйте немного позже.");
       return;
     }
     quota.minute += 1;
     quota.daily += 1;
     quota.active += 1;
-    await ctx.replyWithChatAction("typing");
+    telegramActiveGenerations += 1;
     try {
+      await ctx.replyWithChatAction("typing");
       const history = await loadTelegramHistory(historyKey);
       history.push({ role: "user", content: text });
       const recentMessages = history.slice(-20);
@@ -736,6 +743,7 @@ if (telegramToken) {
     } finally {
       const currentQuota = telegramQuotas.get(historyKey);
       if (currentQuota) currentQuota.active = Math.max(0, currentQuota.active - 1);
+      telegramActiveGenerations = Math.max(0, telegramActiveGenerations - 1);
     }
   });
 
