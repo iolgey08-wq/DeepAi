@@ -429,11 +429,13 @@ app.get("/api/conversations", async (req, res) => {
   if (database && await databaseReady) {
     try {
       const result = await database.query(
-        "SELECT conversation_id, messages, updated_at FROM deepai_conversations WHERE channel = $1 AND conversation_id LIKE $2 ORDER BY updated_at DESC LIMIT 30",
+        "SELECT conversation_id, title, project_id, messages, updated_at FROM deepai_conversations WHERE channel = $1 AND conversation_id LIKE $2 ORDER BY updated_at DESC LIMIT 30",
         ["web", `${prefix}%`]
       );
       return res.json({ conversations: result.rows.map((row) => ({
         id: String(row.conversation_id).slice(prefix.length),
+        title: typeof row.title === "string" ? row.title : undefined,
+        projectId: typeof row.project_id === "string" ? row.project_id : null,
         messages: z.array(messageSchema).safeParse(row.messages).success ? row.messages : [],
         updatedAt: new Date(row.updated_at).getTime()
       })) });
@@ -449,17 +451,17 @@ app.get("/api/conversations", async (req, res) => {
 });
 app.put("/api/conversations/:id", conversationWriteLimiter, express.json({ limit: "48mb" }), async (req, res) => {
   const id = conversationIdSchema.safeParse(req.params.id);
-  const parsed = z.object({ messages: conversationMessagesSchema }).safeParse(req.body);
+  const parsed = z.object({ title: z.string().trim().min(1).max(80).optional(), projectId: z.string().uuid().nullable().optional(), messages: conversationMessagesSchema }).safeParse(req.body);
   if (!id.success || !parsed.success) return res.status(400).json({ error: "Некорректный диалог" });
   const key = webConversationKey(req, id.data, res);
   if (database && await databaseReady) {
     try {
       await database.query(
-        `INSERT INTO deepai_conversations (channel, conversation_id, messages, updated_at)
-         VALUES ($1, $2, $3::jsonb, NOW())
+        `INSERT INTO deepai_conversations (channel, conversation_id, title, project_id, messages, updated_at)
+         VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
          ON CONFLICT (channel, conversation_id)
-         DO UPDATE SET messages = EXCLUDED.messages, updated_at = NOW()`,
-        ["web", key, JSON.stringify(parsed.data.messages)]
+         DO UPDATE SET title = COALESCE(EXCLUDED.title, deepai_conversations.title), project_id = EXCLUDED.project_id, messages = EXCLUDED.messages, updated_at = NOW()`,
+        ["web", key, parsed.data.title ?? null, parsed.data.projectId ?? null, JSON.stringify(parsed.data.messages)]
       );
       await database.query(
         `DELETE FROM deepai_conversations
@@ -530,6 +532,8 @@ const databaseReady = database
         PRIMARY KEY (channel, conversation_id)
       )
     `).then(async () => {
+      await database!.query("ALTER TABLE deepai_conversations ADD COLUMN IF NOT EXISTS title TEXT");
+      await database!.query("ALTER TABLE deepai_conversations ADD COLUMN IF NOT EXISTS project_id UUID");
       await database!.query("CREATE INDEX IF NOT EXISTS deepai_conversations_updated_at_idx ON deepai_conversations (updated_at)");
       await database!.query("CREATE TABLE IF NOT EXISTS deepai_users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
       await database!.query("CREATE INDEX IF NOT EXISTS deepai_users_created_at_idx ON deepai_users (created_at DESC)");
