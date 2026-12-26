@@ -12,7 +12,7 @@ function loadConversations(): Conversation[] {
     const raw = localStorage.getItem("deepai-conversations");
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is Conversation => item !== null && typeof item === "object" && typeof item.id === "string" && typeof item.title === "string" && typeof item.updatedAt === "number" && Array.isArray(item.messages)).slice(0, 30);
+    return parsed.filter((item): item is Conversation => item !== null && typeof item === "object" && typeof item.id === "string" && typeof item.title === "string" && typeof item.updatedAt === "number" && Array.isArray(item.messages) && item.messages.every((message) => message !== null && typeof message === "object" && (message.role === "user" || message.role === "assistant") && typeof message.content === "string")).slice(0, 30);
   } catch { return []; }
 }
 
