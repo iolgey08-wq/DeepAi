@@ -9,6 +9,7 @@ import { z } from "zod";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Pool } from "pg";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -141,11 +142,11 @@ if (telegramToken) {
     }
     await ctx.replyWithChatAction("typing");
     try {
-      const history = telegramHistory.get(historyKey) ?? [];
+      const history = await loadTelegramHistory(historyKey);
       history.push({ role: "user", content: text });
       const reply = await generateReply(history.slice(-20));
       history.push({ role: "assistant", content: reply });
-      telegramHistory.set(historyKey, history.slice(-20));
+      await saveTelegramHistory(historyKey, history.slice(-20));
       for (let offset = 0; offset < reply.length; offset += 4000) {
         await ctx.reply(reply.slice(offset, offset + 4000));
       }
