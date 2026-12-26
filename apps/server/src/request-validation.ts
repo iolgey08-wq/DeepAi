@@ -17,9 +17,29 @@ export const messageSchema = z.object({
     data: z.string().max(16_800_000).refine((value) => /^data:video\/mp4;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 12 * 1024 * 1024)
   }).optional()
 }).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length) || Boolean(message.audio) || Boolean(message.video), "Message must contain text or an attachment").refine((message) => !(message.images?.length || message.files?.length || message.audio || message.video) || message.role === "user", "Attachments are only supported on user messages");
+function validateConversationAttachments(messages: z.infer<typeof messageSchema>[], context: z.RefinementCtx) {
+  const videoCount = messages.filter((message) => message.video).length;
+  if (videoCount > 1) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Only one video can be processed per request" });
+  }
+  const encodedData = messages.flatMap((message) => [
+    ...(message.images ?? []),
+    ...(message.files ?? []).map((file) => file.data),
+    ...(message.audio ? [message.audio.data] : []),
+    ...(message.video ? [message.video.data] : [])
+  ]);
+  const totalBytes = encodedData.reduce((total, value) => {
+    const comma = value.indexOf(",");
+    return total + (comma >= 0 ? Math.floor((value.length - comma - 1) * 3 / 4) : 0);
+  }, 0);
+  if (totalBytes > 32 * 1024 * 1024) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Combined attachments exceed the 32 MiB request limit" });
+  }
+}
+
+export const conversationMessagesSchema = z.array(messageSchema).max(60).superRefine(validateConversationAttachments);
 export const chatSchema = z.object({
   messages: z.array(messageSchema).min(1).max(60)
-}).refine((payload) => payload.messages.filter((message) => message.video).length <= 1, "Only one video can be processed per request");
-
+}).superRefine((payload, context) => validateConversationAttachments(payload.messages, context));
 
 export type ChatMessage = z.infer<typeof messageSchema>;
