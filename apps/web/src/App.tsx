@@ -54,6 +54,8 @@ export default function App() {
   const [usage, setUsage] = useState<UsageStats | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
+  const historyLoaded = useRef(false);
+  const historySaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     fetch("/api/auth/status")
@@ -82,6 +84,36 @@ export default function App() {
   useEffect(() => {
     if (!authChecking && (!authRequired || authenticated)) void refreshUsage();
   }, [authChecking, authRequired, authenticated]);
+  useEffect(() => {
+    if (authChecking || (authRequired && !authenticated) || historyLoaded.current) return;
+    let cancelled = false;
+    fetch("/api/conversations")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Не удалось загрузить историю");
+        return response.json() as Promise<{ conversations?: Array<{ id: string; messages: Message[]; updatedAt: number }> }>;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        const remote = (data.conversations ?? []).filter((item) => typeof item.id === "string" && Array.isArray(item.messages));
+        if (remote.length) {
+          const mapped = remote.map((item) => ({
+            id: item.id,
+            title: item.messages.find((message) => message.role === "user")?.content.slice(0, 38) || "Новый чат",
+            updatedAt: Number(item.updatedAt) || Date.now(),
+            messages: item.messages
+          })).sort((a, b) => b.updatedAt - a.updatedAt);
+          setConversations(mapped);
+          const active = mapped.find((item) => item.id === activeConversationId);
+          if (active) setMessages(active.messages);
+        }
+      })
+      .catch(() => { /* Keep the browser's local history if server sync is unavailable. */ })
+      .finally(() => {
+        if (!cancelled) historyLoaded.current = true;
+      });
+    return () => { cancelled = true; };
+  }, [authChecking, authRequired, authenticated, activeConversationId]);
+
   useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, busy]);
   useEffect(() => {
     setConversations((current) => {
@@ -97,6 +129,22 @@ export default function App() {
       localStorage.setItem("deepai-chat-history", JSON.stringify(messages));
     } catch { /* storage may be unavailable */ }
   }, [conversations, activeConversationId, messages]);
+  useEffect(() => {
+    if (!historyLoaded.current || (authRequired && !authenticated)) return;
+    const active = conversations.find((item) => item.id === activeConversationId);
+    if (!active) return;
+    if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
+    historySaveTimer.current = setTimeout(() => {
+      void fetch(`/api/conversations/${encodeURIComponent(active.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: active.messages })
+      }).catch(() => { /* Local history remains available when server sync is offline. */ });
+    }, 900);
+    return () => {
+      if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
+    };
+  }, [conversations, activeConversationId, authRequired, authenticated]);
 
   async function send(text = draft) {
     const value = text.trim();
