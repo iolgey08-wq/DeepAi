@@ -520,6 +520,9 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   res.setHeader("Connection", "keep-alive");
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders();
+  if (fittedContext.droppedMessages > 0) {
+    res.write(`data: ${JSON.stringify({ contextTruncated: true, droppedMessages: fittedContext.droppedMessages })}\\n\\n`);
+  }
 
   try {
     const stream = await openai.responses.create({
