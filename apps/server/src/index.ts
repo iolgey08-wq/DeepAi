@@ -45,7 +45,7 @@ const assistantInstructions = [
   "Answer in the user's language unless they ask otherwise.",
   "Be clear and useful. Do not claim to have performed actions you have not performed.",
   "When uncertain, say so and distinguish verified facts from assumptions."
-].join("\\n");
+].join("\n");
 
 function toResponsesInput(messages: Array<{ role: "user" | "assistant"; content: string }>) {
   return messages.map((message) => ({
@@ -101,18 +101,18 @@ app.post("/api/chat/stream", async (req, res) => {
     for await (const event of stream) {
       if (res.destroyed) break;
       if (event.type === "response.output_text.delta") {
-        res.write(`data: ${JSON.stringify({ delta: event.delta })}\\n\\n`);
+        res.write(`data: ${JSON.stringify({ delta: event.delta })}\n\n`);
       } else if (event.type === "response.completed") {
-        res.write(`data: ${JSON.stringify({ done: true, model })}\\n\\n`);
+        res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`);
       } else if (event.type === "response.failed") {
-        res.write(`data: ${JSON.stringify({ error: "Модель не смогла завершить ответ" })}\\n\\n`);
+        res.write(`data: ${JSON.stringify({ error: "Модель не смогла завершить ответ" })}\n\n`);
       }
     }
     if (!res.destroyed) res.end();
   } catch (error) {
     console.error("Streaming chat request failed:", error);
     if (!res.destroyed) {
-      res.write(`data: ${JSON.stringify({ error: "Сервис ИИ временно недоступен" })}\\n\\n`);
+      res.write(`data: ${JSON.stringify({ error: "Сервис ИИ временно недоступен" })}\n\n`);
       res.end();
     }
   }
