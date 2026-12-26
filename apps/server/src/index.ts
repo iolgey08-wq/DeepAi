@@ -348,7 +348,10 @@ const databaseReady = database
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         PRIMARY KEY (channel, conversation_id)
       )
-    `).then(() => true).catch((error) => {
+    `).then(async () => {
+      await database!.query("CREATE INDEX IF NOT EXISTS deepai_conversations_updated_at_idx ON deepai_conversations (updated_at)");
+      return true;
+    }).catch((error) => {
       logRequestError("database.initialize", error, "system");
       return false;
     })
