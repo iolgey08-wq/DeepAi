@@ -5,6 +5,7 @@ DeepAi — ИИ-ассистент для Web, Android и Telegram на базе
 ## Архитектура
 
 - `apps/web` — адаптивный React + Vite клиент.
+- `apps/web/public` — PWA manifest, монохромная иконка и service worker для офлайн-оболочки приложения.
 - `apps/server` — Express API, OpenAI Responses API и Telegram webhook.
 - `apps/web/capacitor.config.ts` — конфигурация Android-клиента на Capacitor.
 - `render.yaml` — Render Blueprint.
