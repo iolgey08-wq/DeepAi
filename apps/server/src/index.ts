@@ -10,13 +10,19 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fitConversationToInputBudget, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
 import { BoundedCache } from "./bounded-cache.js";
 import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
 const app = express();
 app.set("trust proxy", 1);
+app.use((_req, res, next) => {
+  const requestId = randomUUID();
+  res.locals.requestId = requestId;
+  res.setHeader("X-Request-ID", requestId);
+  next();
+});
 const port = Number(process.env.PORT ?? 3000);
 const model = process.env.OPENAI_MODEL || "gpt-6.3-astra";
 const reasoningEffort = z.enum(["low", "medium", "high", "xhigh", "max"]).catch("high").parse(process.env.OPENAI_REASONING_EFFORT);
@@ -40,6 +46,20 @@ function positiveInt(value: string | undefined, fallback: number) {
 function nonNegativeInt(value: string | undefined, fallback: number) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : fallback;
+}
+function logRequestError(scope: string, error: unknown, requestId: string) {
+  const candidate = error instanceof Error ? error : new Error("Unknown error");
+  const status = typeof error === "object" && error !== null && "status" in error
+    ? Number((error as { status?: unknown }).status)
+    : undefined;
+  console.error(JSON.stringify({
+    level: "error",
+    scope,
+    requestId,
+    errorName: candidate.name.slice(0, 80),
+    message: candidate.message.slice(0, 500),
+    ...(Number.isInteger(status) && status > 0 ? { status } : {})
+  }));
 }
 const limits = {
   perMinute: positiveInt(process.env.REQUESTS_PER_MINUTE, 30),
@@ -470,8 +490,8 @@ app.post("/api/diagnostics/inference", requireAccess, inferenceDiagnosticsLimite
       usage: response.usage
     });
   } catch (error) {
-    console.error("Model inference diagnostic failed:", error);
-    return res.status(502).json({ ready: false, inferenceTested: false, error: "The model inference test failed. Check API key, project access, and model availability." });
+    logRequestError("diagnostics.inference", error, res.locals.requestId);
+    return res.status(502).json({ ready: false, inferenceTested: false, requestId: res.locals.requestId, error: "The model inference test failed. Check API key, project access, and model availability." });
   } finally {
     reservation.release();
   }
@@ -581,9 +601,9 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens);
     res.json({ reply: result.text, model, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
-    console.error("Chat request failed:", error);
+    logRequestError("chat.request", error, res.locals.requestId);
     const message = error instanceof Error ? error.message : "Unknown server error";
-    res.status(503).json({ error: message.includes("OPENAI_API_KEY") ? message : "Сервис ИИ временно недоступен" });
+    res.status(503).json({ requestId: res.locals.requestId, error: message.includes("OPENAI_API_KEY") ? message : "Сервис ИИ временно недоступен" });
   } finally {
     reservation.release();
   }
@@ -613,7 +633,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     prepared = await prepareResponsesInput(requestMessages, abortController.signal);
   } catch (error) {
     reservation.release();
-    console.error("Could not prepare chat attachments:", error);
+    logRequestError("chat.prepare_attachments", error, res.locals.requestId);
     return res.status(503).json({ error: "Не удалось подготовить вложение для анализа" });
   }
 
@@ -654,7 +674,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     }
     if (!res.destroyed) res.end();
   } catch (error) {
-    console.error("Streaming chat request failed:", error);
+    logRequestError("chat.stream", error, res.locals.requestId);
     if (!res.destroyed) {
       res.write(`data: ${JSON.stringify({ error: "Сервис ИИ временно недоступен" })}\n\n`);
       res.end();
