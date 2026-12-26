@@ -116,6 +116,7 @@ export default function App() {
   const [imageBusy, setImageBusy] = useState(false);
   const [imageError, setImageError] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
+  const shouldAutoScroll = useRef(true);
   const historySearchRef = useRef<HTMLInputElement>(null);
   const conversationSearchRef = useRef<HTMLInputElement>(null);
   const messageRefs = useRef<Map<number, HTMLElement>>(new Map());
@@ -311,7 +312,8 @@ export default function App() {
     }, 500);
     return () => clearTimeout(timer);
   }, [projects, authRequired, authenticated]);
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, busy]);
+  useEffect(() => { if (shouldAutoScroll.current) endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, busy]);
+  useEffect(() => { shouldAutoScroll.current = true; endRef.current?.scrollIntoView({ behavior: "auto" }); }, [activeConversationId]);
   const normalizedConversationQuery = conversationSearchQuery.trim().toLocaleLowerCase();
   const conversationMatches = normalizedConversationQuery
     ? messages.reduce<number[]>((matches, message, index) => {
@@ -376,6 +378,7 @@ export default function App() {
     const lastUserIndex = replaceLast ? sourceMessages.map((message) => message.role).lastIndexOf("user") : -1;
     if (replaceLast && lastUserIndex < 0) return;
     const next = replaceLast ? sourceMessages.slice(0, lastUserIndex + 1) : [...sourceMessages, userMessage];
+    shouldAutoScroll.current = true;
     setMessages(next);
     setDraft("");
     setPendingFiles([]);
@@ -866,7 +869,7 @@ export default function App() {
       <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} aria-expanded={menuOpen} aria-controls="deepai-sidebar" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span><span>Astra 6.3</span><span className="model-label">ИИ-ассистент</span></div><div className="topbar-actions"><button className="export-chat" type="button" onClick={() => { setConversationSearchOpen((value) => !value); setConversationSearchQuery(""); }} disabled={!messages.length} title="Поиск в текущем диалоге" aria-label="Поиск в текущем диалоге"><Search size={14}/> Найти</button><button className="export-chat" type="button" onClick={exportCurrentConversation} disabled={!messages.length} title="Скачать текущий диалог в Markdown"><Download size={14}/> Экспорт</button><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "API-ключ настроен"}</>}</div></div>{authRequired && <button className="logout" onClick={() => void logout()}>Выйти</button>}</header>
       {conversationSearchOpen && <div className="conversation-search-bar"><Search size={15}/><input ref={conversationSearchRef} autoFocus value={conversationSearchQuery} onChange={(event) => setConversationSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); navigateConversationSearch(event.shiftKey ? -1 : 1); } if (event.key === "Escape") setConversationSearchOpen(false); }} placeholder="Найти в текущем диалоге" aria-label="Поиск в текущем диалоге"/><span className="conversation-search-count">{conversationMatches.length ? `${Math.max(0, conversationMatches.indexOf(conversationSearchIndex) + 1)}/${conversationMatches.length}` : "0/0"}</span><button type="button" onClick={() => navigateConversationSearch(-1)} disabled={!conversationMatches.length} aria-label="Предыдущее совпадение">↑</button><button type="button" onClick={() => navigateConversationSearch(1)} disabled={!conversationMatches.length} aria-label="Следующее совпадение">↓</button><button type="button" onClick={() => setConversationSearchOpen(false)} aria-label="Закрыть поиск"><X size={14}/></button></div>}
       {menuOpen && <button className="menu-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
-      <div className="conversation">
+      <div className="conversation" onScroll={(event) => { const element = event.currentTarget; shouldAutoScroll.current = element.scrollHeight - element.scrollTop - element.clientHeight < 140; }}>
         {messages.length === 0 ? <div className="welcome">
           <div className="hero-orb"><span className="hero-glyph" aria-hidden="true" /></div>
           <h1 className="welcome-title">привет! что делаем?</h1>
