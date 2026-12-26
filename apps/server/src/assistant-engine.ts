@@ -4,6 +4,7 @@ export type DeepAiMessage = {
   images?: string[];
   files?: Array<{ filename: string; data: string }>;
   audio?: { data: string; sampleRate?: number };
+  video?: { filename: string; data: string };
 };
 
 export const assistantInstructions = [
@@ -36,11 +37,12 @@ export function estimateInputTokens(messages: DeepAiMessage[], instructions = as
   const imageAllowance = messages.reduce((total, message) => total + (message.images ?? []).reduce((sum, image) => sum + Math.ceil(image.length / 1_398_102) * 4096, 0), 0);
   const fileAllowance = messages.reduce((total, message) => total + (message.files ?? []).reduce((sum, file) => sum + Math.ceil(file.data.length / 1_398_102) * 4096, 0), 0);
   const audioAllowance = messages.reduce((total, message) => total + (message.audio ? Math.ceil(message.audio.data.length / 1_398_102) * 4096 : 0), 0);
-  return Math.ceil(textBytes / 3) + imageAllowance + fileAllowance + audioAllowance;
+  const videoAllowance = messages.reduce((total, message) => total + (message.video ? Math.ceil(message.video.data.length / 1_398_102) * 4096 : 0), 0);
+  return Math.ceil(textBytes / 3) + imageAllowance + fileAllowance + audioAllowance + videoAllowance;
 }
 
-export function toResponsesInput(messages: DeepAiMessage[]) {
-  return messages.map((message) => ({
+export function toResponsesInput(messages: DeepAiMessage[], videoFileIds: Array<string | undefined> = []) {
+  return messages.map((message, index) => ({
     role: message.role,
     content: [
       ...(message.content ? [{ type: "input_text" as const, text: message.content }] : []),
@@ -58,6 +60,11 @@ export function toResponsesInput(messages: DeepAiMessage[]) {
         type: "input_audio" as const,
         audio_url: message.audio.data,
         ...(message.audio.sampleRate ? { format: { type: "audio/pcm" as const, sample_rate: message.audio.sampleRate } } : {})
+      }] : []),
+      ...(message.video && videoFileIds[index] ? [{
+        type: "input_video_reference" as const,
+        execution: "server" as const,
+        file_id: videoFileIds[index] as string
       }] : [])
     ]
   }));
@@ -71,10 +78,12 @@ export function getAssistantInstructions(customPrompt?: string): string {
 
 export function getAssistantTools(
   enableWebSearch = process.env.DEEPAI_ENABLE_WEB_SEARCH === "true",
-  enableCodeInterpreter = process.env.DEEPAI_ENABLE_CODE_INTERPRETER === "true"
+  enableCodeInterpreter = process.env.DEEPAI_ENABLE_CODE_INTERPRETER === "true",
+  enableVideoUnderstanding = process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING === "true"
 ) {
-  const tools: Array<{ type: "web_search" } | { type: "code_interpreter"; container: { type: "auto" } }> = [];
+  const tools: Array<{ type: "web_search" } | { type: "code_interpreter"; container: { type: "auto" } } | { type: "video_read"; execution: "server" }> = [];
   if (enableWebSearch) tools.push({ type: "web_search" });
   if (enableCodeInterpreter) tools.push({ type: "code_interpreter", container: { type: "auto" } });
+  if (enableVideoUnderstanding) tools.push({ type: "video_read", execution: "server" });
   return tools;
 }
