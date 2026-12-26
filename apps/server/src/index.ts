@@ -32,6 +32,8 @@ const positiveInt = (value: string | undefined, fallback: number) => {
 const limits = {
   perMinute: positiveInt(process.env.REQUESTS_PER_MINUTE, 30),
   perDay: positiveInt(process.env.DAILY_REQUEST_LIMIT, 500),
+  dailyInputTokens: positiveInt(process.env.DAILY_INPUT_TOKEN_LIMIT, 1_000_000),
+  dailyOutputTokens: positiveInt(process.env.DAILY_OUTPUT_TOKEN_LIMIT, 250_000),
   inputTokens: positiveInt(process.env.MAX_INPUT_TOKENS, 32_000),
   outputTokens: positiveInt(process.env.MAX_OUTPUT_TOKENS, 8_000),
   concurrent: positiveInt(process.env.MAX_CONCURRENT_GENERATIONS, 3)
@@ -246,17 +248,17 @@ app.delete("/api/conversations/:id", requireAccess, async (req, res) => {
 });
 
 const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>>();
-type TelegramQuota = { day: string; daily: number; minuteStartedAt: number; minute: number; active: number };
+type TelegramQuota = { day: string; daily: number; minuteStartedAt: number; minute: number; active: number; inputTokens: number; outputTokens: number };
 const telegramQuotas = new Map<string, TelegramQuota>();
 function getTelegramQuota(key: string) {
   const now = Date.now();
   const day = new Date(now).toISOString().slice(0, 10);
   let quota = telegramQuotas.get(key);
   if (!quota) {
-    quota = { day, daily: 0, minuteStartedAt: now, minute: 0, active: 0 };
+    quota = { day, daily: 0, minuteStartedAt: now, minute: 0, active: 0, inputTokens: 0, outputTokens: 0 };
     telegramQuotas.set(key, quota);
   }
-  if (quota.day !== day) { quota.day = day; quota.daily = 0; }
+  if (quota.day !== day) { quota.day = day; quota.daily = 0; quota.inputTokens = 0; quota.outputTokens = 0; }
   if (now - quota.minuteStartedAt >= 60_000) { quota.minuteStartedAt = now; quota.minute = 0; }
   if (telegramQuotas.size > 5_000) {
     const oldest = telegramQuotas.keys().next().value;
@@ -354,7 +356,7 @@ app.get("/api/health", async (_req, res) => {
   });
 });
 
-async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>) {
+async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>, maxOutputTokens = limits.outputTokens) {
   if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
   const response = await openai.responses.create({
@@ -362,7 +364,7 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
     reasoning: { effort: "high" },
     instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
     input: toResponsesInput(messages),
-    max_output_tokens: limits.outputTokens
+    max_output_tokens: maxOutputTokens
   });
   return { text: response.output_text?.trim() || "Не удалось получить текстовый ответ. Попробуйте ещё раз.", usage: response.usage };
 }
@@ -371,8 +373,12 @@ app.post("/api/chat", async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
   if (!inputWithinLimit(parsed.data.messages)) return res.status(413).json({ error: `Слишком большой контекст. Максимум около ${limits.inputTokens.toLocaleString("ru-RU")} входных токенов.` });
+  const usage = getUsage(req);
+  const estimatedInput = estimateInputTokens(parsed.data.messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  const outputBudget = Math.min(limits.outputTokens, limits.dailyOutputTokens - usage.outputTokens);
+  if (usage.inputTokens + estimatedInput > limits.dailyInputTokens || outputBudget <= 0) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
   try {
-    const result = await generateReply(parsed.data.messages);
+    const result = await generateReply(parsed.data.messages, outputBudget);
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens);
     res.json({ reply: result.text, model });
   } catch (error) {
@@ -386,6 +392,10 @@ app.post("/api/chat/stream", async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
   if (!inputWithinLimit(parsed.data.messages)) return res.status(413).json({ error: `Слишком большой контекст. Максимум около ${limits.inputTokens.toLocaleString("ru-RU")} входных токенов.` });
+  const usage = getUsage(req);
+  const estimatedInput = estimateInputTokens(parsed.data.messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  const outputBudget = Math.min(limits.outputTokens, limits.dailyOutputTokens - usage.outputTokens);
+  if (usage.inputTokens + estimatedInput > limits.dailyInputTokens || outputBudget <= 0) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
   if (!openai) return res.status(503).json({ error: "OPENAI_API_KEY is not configured on the server" });
 
   res.status(200);
@@ -403,7 +413,7 @@ app.post("/api/chat/stream", async (req, res) => {
       reasoning: { effort: "high" },
       instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
       input: toResponsesInput(parsed.data.messages),
-      max_output_tokens: limits.outputTokens,
+      max_output_tokens: outputBudget,
       stream: true
     }, { signal: abortController.signal });
     for await (const event of stream) {
@@ -463,7 +473,16 @@ if (telegramToken) {
     try {
       const history = await loadTelegramHistory(historyKey);
       history.push({ role: "user", content: text });
-      const result = await generateReply(history.slice(-20));
+      const requestMessages = history.slice(-20);
+      const estimatedInput = estimateInputTokens(requestMessages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+      const outputBudget = Math.min(limits.outputTokens, limits.dailyOutputTokens - quota.outputTokens);
+      if (quota.inputTokens + estimatedInput > limits.dailyInputTokens || outputBudget <= 0) {
+        await ctx.reply("Достигнут дневной лимит токенов. Попробуйте завтра.");
+        return;
+      }
+      const result = await generateReply(requestMessages, outputBudget);
+      quota.inputTokens += result.usage?.input_tokens ?? estimatedInput;
+      quota.outputTokens += result.usage?.output_tokens ?? 0;
       const reply = result.text;
       history.push({ role: "assistant", content: reply });
       await saveTelegramHistory(historyKey, history.slice(-20));
