@@ -129,3 +129,25 @@ button{color:inherit}
   .composer{border-radius:15px}
   .disclaimer{font-size:9px}
 }
+
+.admin-overlay{position:fixed;z-index:50;inset:0;display:grid;place-items:center;padding:20px;background:#000c;backdrop-filter:blur(8px)}
+.admin-dialog{width:min(560px,100%);max-height:min(82dvh,760px);overflow:auto;padding:23px;border:1px solid #444;border-radius:17px;background:#111;box-shadow:0 24px 90px #000b}
+.admin-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:15px;margin-bottom:18px}
+.admin-dialog-head h2{margin:5px 0 0;color:#f5f5f5;font-size:20px;letter-spacing:-.5px}
+.admin-kicker{color:#999;font-size:9px;font-weight:700;letter-spacing:1.7px}
+.admin-close{width:32px;height:32px;border:1px solid #333;border-radius:9px;background:#1a1a1a;color:#ddd;font-size:22px;line-height:1;cursor:pointer}
+.admin-unlock-form{display:flex;flex-direction:column;gap:13px}
+.admin-unlock-form p,.admin-note{margin:0;color:#999;font-size:12px;line-height:1.65}
+.admin-unlock-form input{width:100%;padding:13px 14px;border:1px solid #444;border-radius:10px;outline:none;background:#080808;color:#fff;font:inherit}
+.admin-unlock-form input:focus{border-color:#aaa}
+.admin-unlock-form button,.admin-lock{padding:12px 14px;border:1px solid #eee;border-radius:10px;background:#eee;color:#080808;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.admin-unlock-form button:disabled{opacity:.45;cursor:not-allowed}
+.admin-status-line{display:flex;align-items:center;gap:8px;margin:2px 0 15px;color:#c7c7c7;font-size:11px}
+.admin-status-dot{width:7px;height:7px;border-radius:50%;background:#ddd}
+.admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.admin-stat{min-width:0;padding:12px;border:1px solid #303030;border-radius:10px;background:#171717}
+.admin-stat span{display:block;margin-bottom:7px;color:#888;font-size:10px}
+.admin-stat strong{display:block;overflow-wrap:anywhere;color:#f2f2f2;font-size:12px;font-weight:600}
+.admin-note{margin:15px 0}
+.admin-lock{width:100%;border-color:#444;background:#202020;color:#eee}
+@media(max-width:480px){.admin-dialog{padding:17px}.admin-grid{grid-template-columns:1fr 1fr}.admin-stat{padding:10px}.admin-stat strong{font-size:11px}}
