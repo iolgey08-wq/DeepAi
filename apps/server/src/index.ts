@@ -520,7 +520,7 @@ app.post("/api/diagnostics/inference", requireAccess, inferenceDiagnosticsLimite
     estimatedInput,
     dailyInputLimit: limits.dailyInputTokens,
     dailyOutputLimit: limits.dailyOutputTokens,
-    requestOutputLimit: 16
+    requestOutputLimit: 64
   });
   if (!reservation) return res.status(429).json({ ready: false, inferenceTested: false, error: "Daily token budget is exhausted" });
   try {
