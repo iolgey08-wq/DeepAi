@@ -34,6 +34,14 @@ const apiKey = process.env.OPENAI_API_KEY;
 const openaiTimeoutMs = positiveInt(process.env.OPENAI_TIMEOUT_MS, 180_000);
 const openaiMaxRetries = nonNegativeInt(process.env.OPENAI_MAX_RETRIES, 2);
 const openai = apiKey ? new OpenAI({ apiKey, timeout: openaiTimeoutMs, maxRetries: openaiMaxRetries }) : null;
+const imageApiKey = process.env.IMAGE_GENERATION_API_KEY || apiKey;
+const imageBaseUrl = process.env.IMAGE_GENERATION_BASE_URL?.trim();
+const imageOpenAI = imageApiKey ? new OpenAI({
+  apiKey: imageApiKey,
+  timeout: openaiTimeoutMs,
+  maxRetries: openaiMaxRetries,
+  ...(imageBaseUrl ? { baseURL: imageBaseUrl } : {})
+}) : null;
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
 const accountAuthEnabled = Boolean(process.env.DATABASE_URL);
 const adminUnlockCode = process.env.ADMIN_UNLOCK_CODE;
@@ -813,9 +821,9 @@ app.post("/api/images/generate", requireAccess, imageGenerationLimiter, express.
   const parsedPrompt = imageGenerationSchema.safeParse(req.body);
   if (!parsedPrompt.success) return res.status(400).json({ error: "Опишите изображение (от 1 до 4000 символов)." });
   const prompt = parsedPrompt.data.prompt;
-  if (!openai) return res.status(503).json({ error: "OPENAI_API_KEY не настроен на сервере." });
+  if (!imageOpenAI) return res.status(503).json({ error: "Настройте IMAGE_GENERATION_API_KEY или OPENAI_API_KEY на сервере." });
   try {
-    const result = await openai.images.generate({ model: "gpt-image-1", prompt, size: "1024x1024" });
+    const result = await imageOpenAI.images.generate({ model: "gpt-image-1", prompt, size: "1024x1024" });
     const encoded = result.data?.[0]?.b64_json;
     if (!encoded) return res.status(502).json({ error: "Сервис генерации не вернул изображение." });
     return res.json({ image: "data:image/png;base64," + encoded });
