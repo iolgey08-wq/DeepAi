@@ -384,18 +384,60 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
   });
 });
 
+type AssistantRequestMessage = { role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } };
+
+async function prepareResponsesInput(messages: AssistantRequestMessage[]) {
+  if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
+  const videoFileIds: Array<string | undefined> = new Array(messages.length);
+  const uploadedIds: string[] = [];
+  const cleanup = async () => {
+    await Promise.all(uploadedIds.map(async (id) => {
+      try {
+        await openai.files.delete(id);
+      } catch (error) {
+        console.warn("Could not delete temporary video file:", error);
+      }
+    }));
+  };
+  try {
+    for (let index = 0; index < messages.length; index += 1) {
+      const video = messages[index].video;
+      if (!video) continue;
+      if (process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") {
+        throw new Error("Video understanding is disabled");
+      }
+      const base64 = video.data.slice(video.data.indexOf(",") + 1);
+      const uploaded = await openai.files.create({
+        file: await toFile(Buffer.from(base64, "base64"), video.filename, { type: "video/mp4" }),
+        purpose: "user_data"
+      });
+      videoFileIds[index] = uploaded.id;
+      uploadedIds.push(uploaded.id);
+    }
+    return { input: toResponsesInput(messages, videoFileIds), cleanup };
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+}
+
 async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>, maxOutputTokens = limits.outputTokens) {
   if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
-  const response = await openai.responses.create({
-    model,
-    reasoning: { effort: "high" },
-    instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
-    input: toResponsesInput(messages),
-    tools: getAssistantTools(),
-    max_output_tokens: maxOutputTokens
-  });
-  return { text: response.output_text?.trim() || "Не удалось получить текстовый ответ. Попробуйте ещё раз.", usage: response.usage };
+  const prepared = await prepareResponsesInput(messages);
+  try {
+    const response = await openai.responses.create({
+      model,
+      reasoning: { effort: "high" },
+      instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
+      input: prepared.input,
+      tools: getAssistantTools(),
+      max_output_tokens: maxOutputTokens
+    });
+    return { text: response.output_text?.trim() || "Не удалось получить текстовый ответ. Попробуйте ещё раз.", usage: response.usage };
+  } finally {
+    await prepared.cleanup();
+  }
 }
 
 app.post("/api/chat", async (req, res) => {
