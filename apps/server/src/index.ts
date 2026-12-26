@@ -56,7 +56,7 @@ function logRequestError(scope: string, error: unknown, requestId: string, level
   const status = typeof error === "object" && error !== null && "status" in error
     ? Number((error as { status?: unknown }).status)
     : undefined;
-  console.error(JSON.stringify({
+  console[level](JSON.stringify({
     level,
     scope,
     requestId,
