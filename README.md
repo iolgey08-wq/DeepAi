@@ -60,9 +60,13 @@ Capacitor настроен. После завершения и проверки 
 
 Не коммитьте `.env`, API keys и Telegram tokens. Публичный chat endpoint ограничен rate limit, но до публичного production-релиза необходимо добавить авторизацию, политику хранения данных и расширенные тесты. Не публикуйте сервис без понимания, что API-вызовы оплачиваются владельцем ключа.
 
+## Защита доступа
+
+Для публичного развёртывания задайте `APP_ACCESS_PASSWORD` в переменных окружения. Интерфейс покажет форму входа, а сервер выдаст подписанную HttpOnly cookie на 7 дней. `SESSION_SECRET` должен быть случайным секретом; Render Blueprint генерирует его автоматически. Не оставляйте `APP_ACCESS_PASSWORD` пустым на публичном сервере, если не хотите открытый доступ к платным API-вызовам.
+
 ## Render
 
-В репозитории есть Blueprint `render.yaml`. Для создания сервиса откройте [Render Blueprint](https://dashboard.render.com/blueprint/new?repo=https://github.com/iolgey08-wq/DeepAi), подключите GitHub и задайте секреты `OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN` и публичный `APP_BASE_URL`. По умолчанию выбран бесплатный план Render; он может засыпать при простое.
+В репозитории есть Blueprint `render.yaml`. Для создания сервиса откройте [Render Blueprint](https://dashboard.render.com/blueprint/new?repo=https://github.com/iolgey08-wq/DeepAi), подключите GitHub и задайте секреты `OPENAI_API_KEY`, `APP_ACCESS_PASSWORD`, `TELEGRAM_BOT_TOKEN` и публичный `APP_BASE_URL`. `SESSION_SECRET` генерируется Blueprint автоматически. Для сохранения истории Telegram подключите PostgreSQL и задайте `DATABASE_URL`. По умолчанию выбран бесплатный план Render; он может засыпать при простое.
 
 ## CI
 
