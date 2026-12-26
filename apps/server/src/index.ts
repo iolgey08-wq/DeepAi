@@ -152,8 +152,8 @@ app.post("/api/admin/unlock", express.json({ limit: "16kb" }), adminUnlockLimite
   res.json({ ok: true, expiresInSeconds: 1800 });
 });
 
-app.get("/api/admin/status", (req, res) => {
-  res.json({ authenticated: isAdminAuthenticated(req), configured: Boolean(adminUnlockCode) });
+app.get("/api/admin/status", async (req, res) => {
+  res.json({ authenticated: isAdminAuthenticated(req) && await accountIsActive(req), configured: Boolean(adminUnlockCode) });
 });
 
 app.post("/api/admin/lock", (_req, res) => {
@@ -268,7 +268,7 @@ app.get("/api/auth/me", async (req, res) => {
 
 app.post("/api/auth/change-password", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
   const accountId = getAccountId(req);
-  if (!accountId || !database || !await databaseReady) return res.status(401).json({ error: "Требуется аккаунт DeepAi" });
+  if (!accountId || !database || !await databaseReady || !await accountIsActive(req)) return res.status(401).json({ error: "Требуется активный аккаунт DeepAi" });
   const currentPassword = typeof req.body?.currentPassword === "string" && req.body.currentPassword.length <= 256 ? req.body.currentPassword : "";
   const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
   if (newPassword.length < 10 || newPassword.length > 256) return res.status(400).json({ error: "Новый пароль должен содержать от 10 до 256 символов" });
