@@ -161,8 +161,12 @@ const messageSchema = z.object({
   audio: z.object({
     data: z.string().max(22_400_000).refine((value) => /^data:audio\/(?:mpeg|mp4|wav|webm|ogg|pcm);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 16 * 1024 * 1024),
     sampleRate: z.number().int().min(8000).max(48000).optional()
-  }).refine((audio) => audio.data.startsWith("data:audio/pcm;") ? Boolean(audio.sampleRate) : audio.sampleRate === undefined).optional()
-}).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length) || Boolean(message.audio), "Message must contain text or an attachment").refine((message) => !(message.images?.length || message.files?.length || message.audio) || message.role === "user", "Attachments are only supported on user messages");
+  }).refine((audio) => audio.data.startsWith("data:audio/pcm;") ? Boolean(audio.sampleRate) : audio.sampleRate === undefined).optional(),
+  video: z.object({
+    filename: z.string().min(1).max(120).regex(/^[A-Za-z0-9 _().-]+\.mp4$/i),
+    data: z.string().max(16_800_000).refine((value) => /^data:video\/mp4;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 12 * 1024 * 1024)
+  }).optional()
+}).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length) || Boolean(message.audio) || Boolean(message.video), "Message must contain text or an attachment").refine((message) => !(message.images?.length || message.files?.length || message.audio || message.video) || message.role === "user", "Attachments are only supported on user messages");
 const chatSchema = z.object({
   messages: z.array(messageSchema).min(1).max(60)
 }).refine((payload) => payload.messages.filter((message) => message.video).length <= 1, "Only one video can be processed per request");
@@ -175,7 +179,7 @@ const database = process.env.DATABASE_URL
       ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined
     })
   : null;
-const webHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number } }>>();
+const webHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>>();
 function webOwnerKey(req: express.Request) {
   const token = getSessionToken(req);
   if (token) return createHash("sha256").update(token).digest("hex").slice(0, 24);
@@ -251,7 +255,7 @@ app.delete("/api/conversations/:id", requireAccess, async (req, res) => {
   res.json({ ok: true });
 });
 
-const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number } }>>();
+const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>>();
 type TelegramQuota = { day: string; daily: number; minuteStartedAt: number; minute: number; active: number; inputTokens: number; outputTokens: number };
 const telegramQuotas = new Map<string, TelegramQuota>();
 function getTelegramQuota(key: string) {
@@ -301,7 +305,7 @@ async function loadTelegramHistory(key: string) {
   return telegramHistory.get(key) ?? [];
 }
 
-async function saveTelegramHistory(key: string, messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number } }>) {
+async function saveTelegramHistory(key: string, messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>) {
   telegramHistory.set(key, messages);
   if (telegramHistory.size > 2000) {
     const oldestKey = telegramHistory.keys().next().value;
@@ -380,7 +384,7 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
   });
 });
 
-async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number } }>, maxOutputTokens = limits.outputTokens) {
+async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>, maxOutputTokens = limits.outputTokens) {
   if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
   const response = await openai.responses.create({
