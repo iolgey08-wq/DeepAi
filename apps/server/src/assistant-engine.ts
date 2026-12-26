@@ -2,6 +2,7 @@ export type DeepAiMessage = {
   role: "user" | "assistant";
   content: string;
   images?: string[];
+  files?: Array<{ filename: string; data: string }>;
 };
 
 export const assistantInstructions = [
@@ -30,7 +31,8 @@ export function estimateInputTokens(messages: DeepAiMessage[], instructions = as
   const textOnly = messages.map(({ role, content }) => ({ role, content }));
   const textBytes = Buffer.byteLength(JSON.stringify(textOnly), "utf8") + Buffer.byteLength(instructions, "utf8");
   const imageAllowance = messages.reduce((total, message) => total + (message.images?.length ?? 0) * 2048, 0);
-  return Math.ceil(textBytes / 3) + imageAllowance;
+  const fileAllowance = messages.reduce((total, message) => total + (message.files ?? []).reduce((sum, file) => sum + Math.ceil(file.data.length / 1_398_102) * 2048, 0), 0);
+  return Math.ceil(textBytes / 3) + imageAllowance + fileAllowance;
 }
 
 export function toResponsesInput(messages: DeepAiMessage[]) {
@@ -42,6 +44,11 @@ export function toResponsesInput(messages: DeepAiMessage[]) {
         type: "input_image" as const,
         image_url,
         detail: "auto" as const
+      })),
+      ...(message.files ?? []).map((file) => ({
+        type: "input_file" as const,
+        filename: file.filename,
+        file_data: file.data
       }))
     ]
   }));
