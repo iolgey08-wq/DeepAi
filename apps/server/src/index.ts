@@ -11,7 +11,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { calculateDailyTokenBudget, estimateInputTokens, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
+import { reserveDailyTokenBudget, estimateInputTokens, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
 import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
 const app = express();
@@ -92,7 +92,7 @@ function requireAccess(req: express.Request, res: express.Response, next: expres
 
 app.use(["/api/chat", "/api/chat/stream"], requireAccess);
 
-type UsageRecord = { day: string; requests: number; inputTokens: number; outputTokens: number };
+type UsageRecord = { day: string; requests: number; inputTokens: number; outputTokens: number; reservedInputTokens: number; reservedOutputTokens: number };
 const usageByIp = new Map<string, UsageRecord>();
 function currentUsageKey(req: express.Request) {
   return req.ip || req.socket.remoteAddress || "unknown";
@@ -102,7 +102,7 @@ function getUsage(req: express.Request) {
   const day = new Date().toISOString().slice(0, 10);
   let record = usageByIp.get(key);
   if (!record || record.day !== day) {
-    record = { day, requests: 0, inputTokens: 0, outputTokens: 0 };
+    record = { day, requests: 0, inputTokens: 0, outputTokens: 0, reservedInputTokens: 0, reservedOutputTokens: 0 };
     usageByIp.set(key, record);
   }
   if (usageByIp.size > 10_000) {
@@ -236,17 +236,17 @@ app.delete("/api/conversations/:id", requireAccess, async (req, res) => {
 });
 
 const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>>();
-type TelegramQuota = { day: string; daily: number; minuteStartedAt: number; minute: number; active: number; inputTokens: number; outputTokens: number };
+type TelegramQuota = { day: string; daily: number; minuteStartedAt: number; minute: number; active: number; inputTokens: number; outputTokens: number; reservedInputTokens: number; reservedOutputTokens: number };
 const telegramQuotas = new Map<string, TelegramQuota>();
 function getTelegramQuota(key: string) {
   const now = Date.now();
   const day = new Date(now).toISOString().slice(0, 10);
   let quota = telegramQuotas.get(key);
   if (!quota) {
-    quota = { day, daily: 0, minuteStartedAt: now, minute: 0, active: 0, inputTokens: 0, outputTokens: 0 };
+    quota = { day, daily: 0, minuteStartedAt: now, minute: 0, active: 0, inputTokens: 0, outputTokens: 0, reservedInputTokens: 0, reservedOutputTokens: 0 };
     telegramQuotas.set(key, quota);
   }
-  if (quota.day !== day) { quota.day = day; quota.daily = 0; quota.inputTokens = 0; quota.outputTokens = 0; }
+  if (quota.day !== day) { quota.day = day; quota.daily = 0; quota.inputTokens = 0; quota.outputTokens = 0; quota.reservedInputTokens = 0; quota.reservedOutputTokens = 0; }
   if (now - quota.minuteStartedAt >= 60_000) { quota.minuteStartedAt = now; quota.minute = 0; }
   if (telegramQuotas.size > 5_000) {
     const oldest = telegramQuotas.keys().next().value;
@@ -464,24 +464,23 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   if (!inputWithinLimit(parsed.data.messages)) return res.status(413).json({ error: `Слишком большой контекст. Максимум около ${limits.inputTokens.toLocaleString("ru-RU")} входных токенов.` });
   const usage = getUsage(req);
   const estimatedInput = estimateInputTokens(parsed.data.messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
-  const tokenBudget = calculateDailyTokenBudget({
-    inputUsed: usage.inputTokens,
-    outputUsed: usage.outputTokens,
+  const reservation = reserveDailyTokenBudget(usage, {
     estimatedInput,
     dailyInputLimit: limits.dailyInputTokens,
     dailyOutputLimit: limits.dailyOutputTokens,
     requestOutputLimit: limits.outputTokens
   });
-  if (!tokenBudget.allowed) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
-  const outputBudget = tokenBudget.outputTokens;
+  if (!reservation) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
   try {
-    const result = await generateReply(parsed.data.messages, outputBudget);
+    const result = await generateReply(parsed.data.messages, reservation.outputTokens);
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens);
     res.json({ reply: result.text, model });
   } catch (error) {
     console.error("Chat request failed:", error);
     const message = error instanceof Error ? error.message : "Unknown server error";
     res.status(503).json({ error: message.includes("OPENAI_API_KEY") ? message : "Сервис ИИ временно недоступен" });
+  } finally {
+    reservation.release();
   }
 });
 
@@ -492,21 +491,19 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   if (!inputWithinLimit(parsed.data.messages)) return res.status(413).json({ error: `Слишком большой контекст. Максимум около ${limits.inputTokens.toLocaleString("ru-RU")} входных токенов.` });
   const usage = getUsage(req);
   const estimatedInput = estimateInputTokens(parsed.data.messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
-  const tokenBudget = calculateDailyTokenBudget({
-    inputUsed: usage.inputTokens,
-    outputUsed: usage.outputTokens,
+  if (!openai) return res.status(503).json({ error: "OPENAI_API_KEY is not configured on the server" });
+  const reservation = reserveDailyTokenBudget(usage, {
     estimatedInput,
     dailyInputLimit: limits.dailyInputTokens,
     dailyOutputLimit: limits.dailyOutputTokens,
     requestOutputLimit: limits.outputTokens
   });
-  if (!tokenBudget.allowed) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
-  const outputBudget = tokenBudget.outputTokens;
-  if (!openai) return res.status(503).json({ error: "OPENAI_API_KEY is not configured on the server" });
+  if (!reservation) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
   let prepared: Awaited<ReturnType<typeof prepareResponsesInput>>;
   try {
     prepared = await prepareResponsesInput(parsed.data.messages);
   } catch (error) {
+    reservation.release();
     console.error("Could not prepare chat attachments:", error);
     return res.status(503).json({ error: "Не удалось подготовить вложение для анализа" });
   }
@@ -527,7 +524,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
       instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
       input: prepared.input,
       tools: getAssistantTools(),
-      max_output_tokens: outputBudget,
+      max_output_tokens: reservation.outputTokens,
       stream: true
     }, { signal: abortController.signal });
     for await (const event of stream) {
@@ -550,6 +547,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     }
   } finally {
     await prepared.cleanup();
+    reservation.release();
   }
 });
 
@@ -591,26 +589,28 @@ if (telegramToken) {
       history.push({ role: "user", content: text });
       const requestMessages = history.slice(-20);
       const estimatedInput = estimateInputTokens(requestMessages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
-      const tokenBudget = calculateDailyTokenBudget({
-        inputUsed: quota.inputTokens,
-        outputUsed: quota.outputTokens,
+      const reservation = reserveDailyTokenBudget(quota, {
         estimatedInput,
         dailyInputLimit: limits.dailyInputTokens,
         dailyOutputLimit: limits.dailyOutputTokens,
         requestOutputLimit: limits.outputTokens
       });
-      if (!tokenBudget.allowed) {
+      if (!reservation) {
         await ctx.reply("Достигнут дневной лимит токенов. Попробуйте завтра.");
         return;
       }
-      const result = await generateReply(requestMessages, tokenBudget.outputTokens);
-      quota.inputTokens += result.usage?.input_tokens ?? estimatedInput;
-      quota.outputTokens += result.usage?.output_tokens ?? 0;
-      const reply = result.text;
-      history.push({ role: "assistant", content: reply });
-      await saveTelegramHistory(historyKey, history.slice(-20));
-      for (let offset = 0; offset < reply.length; offset += 4000) {
-        await ctx.reply(reply.slice(offset, offset + 4000));
+      try {
+        const result = await generateReply(requestMessages, reservation.outputTokens);
+        quota.inputTokens += result.usage?.input_tokens ?? estimatedInput;
+        quota.outputTokens += result.usage?.output_tokens ?? 0;
+        const reply = result.text;
+        history.push({ role: "assistant", content: reply });
+        await saveTelegramHistory(historyKey, history.slice(-20));
+        for (let offset = 0; offset < reply.length; offset += 4000) {
+          await ctx.reply(reply.slice(offset, offset + 4000));
+        }
+      } finally {
+        reservation.release();
       }
     } catch (error) {
       console.error("Telegram request failed:", error);
