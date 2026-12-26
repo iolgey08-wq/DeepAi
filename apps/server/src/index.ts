@@ -900,7 +900,7 @@ async function prepareResponsesInput(messages: AssistantRequestMessage[], signal
   }
 }
 
-async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>, maxOutputTokens = limits.outputTokens, signal?: AbortSignal, selectedModel = model) {
+async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>, maxOutputTokens = limits.outputTokens, signal?: AbortSignal, selectedModel = model, tools = getAssistantTools()) {
   if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
   const prepared = await prepareResponsesInput(messages, signal);
@@ -931,6 +931,9 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
   const selectedModel = model;
+  if (parsed.data.webSearch && process.env.DEEPAI_ENABLE_WEB_SEARCH !== "true") return res.status(403).json({ error: "Поиск в интернете не включён на сервере" });
+  if (parsed.data.codeInterpreter && process.env.DEEPAI_ENABLE_CODE_INTERPRETER !== "true") return res.status(403).json({ error: "Интерпретатор кода не включён на сервере" });
+  const requestTools = getAssistantTools(parsed.data.webSearch === true, parsed.data.codeInterpreter === true);
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
   const fittedContext = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
@@ -949,7 +952,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     if (!res.writableEnded) abortController.abort();
   });
   try {
-    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal, selectedModel);
+    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal, selectedModel, requestTools);
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens, estimatedInput, reservation.outputTokens);
     res.json({ reply: result.text, model: selectedModel, incomplete: result.incomplete, incompleteReason: result.incompleteReason, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
@@ -965,6 +968,9 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
   const selectedModel = model;
+  if (parsed.data.webSearch && process.env.DEEPAI_ENABLE_WEB_SEARCH !== "true") return res.status(403).json({ error: "Поиск в интернете не включён на сервере" });
+  if (parsed.data.codeInterpreter && process.env.DEEPAI_ENABLE_CODE_INTERPRETER !== "true") return res.status(403).json({ error: "Интерпретатор кода не включён на сервере" });
+  const requestTools = getAssistantTools(parsed.data.webSearch === true, parsed.data.codeInterpreter === true);
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
   const fittedContext = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
