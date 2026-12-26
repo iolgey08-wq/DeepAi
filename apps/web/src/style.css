@@ -359,3 +359,11 @@ button:disabled{cursor:not-allowed}
   .composer{gap:6px;padding:8px}
   .attach-button{width:32px;height:32px;flex-basis:32px}
 }
+
+.attachment-chip{min-height:42px;max-width:min(100%,260px);overflow:hidden}
+.attachment-chip>span{min-width:0;flex:1}
+.attachment-chip .attachment-thumb{width:32px;height:32px;flex:0 0 32px;object-fit:cover;border:1px solid #444;border-radius:6px;background:#080808}
+.attachment-chip button{flex:0 0 20px;width:20px;height:20px}
+.theme-light .attachment-chip{background:#fff;border-color:#ddd;color:#333}
+.theme-light .attachment-chip .attachment-thumb{border-color:#ddd;background:#f5f5f5}
+.theme-light .attachment-chip button{background:#eee;color:#333}
