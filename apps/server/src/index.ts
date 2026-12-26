@@ -219,6 +219,7 @@ const database = process.env.DATABASE_URL
       ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined
     })
   : null;
+database?.on("error", (error) => logRequestError("database.idle_client", error, "system", "warn"));
 const webHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>>();
 const webHistorySizes = new Map<string, number>();
 const conversationRetentionDays = positiveInt(process.env.CONVERSATION_RETENTION_DAYS, 90);
