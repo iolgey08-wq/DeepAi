@@ -245,6 +245,7 @@ function requireAccess(req: express.Request, res: express.Response, next: expres
 
 app.use(["/api/chat", "/api/chat/stream"], requireAccess);
 app.use("/api/conversations", requireAccess);
+app.use("/api/projects", requireAccess);
 
 type UsageRecord = { day: string; requests: number; inputTokens: number; outputTokens: number; reservedInputTokens: number; reservedOutputTokens: number };
 const usageByIp = new Map<string, UsageRecord>();
@@ -387,6 +388,42 @@ function webConversationKey(req: express.Request, id: string, res: express.Respo
   return `${webOwnerKey(req, res)}:${id}`;
 }
 const conversationIdSchema = z.string().uuid();
+const projectSchema = z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(60), createdAt: z.number().int().positive() });
+app.get("/api/projects", async (req, res) => {
+  if (!database || !await databaseReady) return res.json({ projects: [], persistent: false });
+  try {
+    const result = await database.query("SELECT project_id, name, created_at FROM deepai_projects WHERE owner_key = $1 ORDER BY created_at DESC LIMIT 100", [webOwnerKey(req, res)]);
+    return res.json({ projects: result.rows.map((row) => ({ id: String(row.project_id), name: String(row.name), createdAt: new Date(row.created_at).getTime() })), persistent: true });
+  } catch (error) {
+    logRequestError("web_projects.load", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось загрузить проекты" });
+  }
+});
+app.put("/api/projects", conversationWriteLimiter, express.json({ limit: "64kb" }), async (req, res) => {
+  if (!database || !await databaseReady) return res.status(503).json({ error: "Для синхронизации проектов требуется PostgreSQL" });
+  const parsed = z.object({ projects: z.array(projectSchema).max(100) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Некорректный список проектов" });
+  const ownerKey = webOwnerKey(req, res);
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN");
+    const ids = parsed.data.projects.map((project) => project.id);
+    await client.query("DELETE FROM deepai_projects WHERE owner_key = $1 AND NOT (project_id = ANY($2::uuid[]))", [ownerKey, ids]);
+    for (const project of parsed.data.projects) {
+      await client.query(
+        `INSERT INTO deepai_projects (owner_key, project_id, name, created_at) VALUES ($1, $2, $3, to_timestamp($4 / 1000.0))
+         ON CONFLICT (owner_key, project_id) DO UPDATE SET name = EXCLUDED.name`,
+        [ownerKey, project.id, project.name, project.createdAt]
+      );
+    }
+    await client.query("COMMIT");
+    return res.json({ ok: true, persistent: true });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    logRequestError("web_projects.save", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось сохранить проекты" });
+  } finally { client.release(); }
+});
 app.get("/api/conversations", async (req, res) => {
   const prefix = `${webOwnerKey(req, res)}:`;
   if (database && await databaseReady) {
@@ -496,6 +533,8 @@ const databaseReady = database
       await database!.query("CREATE INDEX IF NOT EXISTS deepai_conversations_updated_at_idx ON deepai_conversations (updated_at)");
       await database!.query("CREATE TABLE IF NOT EXISTS deepai_users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
       await database!.query("CREATE INDEX IF NOT EXISTS deepai_users_created_at_idx ON deepai_users (created_at DESC)");
+      await database!.query("CREATE TABLE IF NOT EXISTS deepai_projects (owner_key TEXT NOT NULL, project_id UUID NOT NULL, name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (owner_key, project_id))");
+      await database!.query("CREATE INDEX IF NOT EXISTS deepai_projects_owner_created_idx ON deepai_projects (owner_key, created_at DESC)");
       return true;
     }).catch((error) => {
       logRequestError("database.initialize", error, "system");
