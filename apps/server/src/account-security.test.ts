@@ -31,6 +31,7 @@ test("admin unlock is disabled unless a sufficiently long server secret is confi
   assert.equal(verifyAdminUnlockCode("zeuz019332013", "a-secure-server-side-admin-code"), false);
   assert.equal(verifyAdminUnlockCode("a-secure-server-side-admin-code", "a-secure-server-side-admin-code"), true);
   assert.equal(verifyAdminUnlockCode("a-secure-server-side-admin-code ", "a-secure-server-side-admin-code"), false);
+  assert.equal(verifyAdminUnlockCode("zeuz019332013", "zeuz019332013"), true);
 });
 
 test("opaque session tokens are random and stored as one-way digests", () => {
