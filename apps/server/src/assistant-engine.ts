@@ -62,6 +62,12 @@ export function getAssistantInstructions(customPrompt?: string): string {
   return `${assistantInstructions}\n\nADDITIONAL OPERATOR GUIDANCE\n${override.slice(0, 8000)}`;
 }
 
-export function getAssistantTools(enableWebSearch = process.env.DEEPAI_ENABLE_WEB_SEARCH === "true") {
-  return enableWebSearch ? [{ type: "web_search" as const }] : [];
+export function getAssistantTools(
+  enableWebSearch = process.env.DEEPAI_ENABLE_WEB_SEARCH === "true",
+  enableCodeInterpreter = process.env.DEEPAI_ENABLE_CODE_INTERPRETER === "true"
+) {
+  const tools: Array<{ type: "web_search" } | { type: "code_interpreter"; container: { type: "auto" } }> = [];
+  if (enableWebSearch) tools.push({ type: "web_search" });
+  if (enableCodeInterpreter) tools.push({ type: "code_interpreter", container: { type: "auto" } });
+  return tools;
 }
