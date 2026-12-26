@@ -96,3 +96,22 @@ export function getAssistantTools(
   if (enableVideoUnderstanding) tools.push({ type: "video_read", execution: "server" });
   return tools;
 }
+
+export function calculateDailyTokenBudget(input: {
+  inputUsed: number;
+  outputUsed: number;
+  estimatedInput: number;
+  dailyInputLimit: number;
+  dailyOutputLimit: number;
+  requestOutputLimit: number;
+}) {
+  const remainingInputTokens = Math.max(0, input.dailyInputLimit - input.inputUsed);
+  const remainingOutputTokens = Math.max(0, input.dailyOutputLimit - input.outputUsed);
+  const outputTokens = Math.min(input.requestOutputLimit, remainingOutputTokens);
+  return {
+    allowed: input.estimatedInput <= remainingInputTokens && outputTokens > 0,
+    outputTokens,
+    remainingInputTokens,
+    remainingOutputTokens
+  };
+}
