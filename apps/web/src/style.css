@@ -235,3 +235,11 @@ button{color:inherit}
 .theme-light .usage-note,.theme-light .disclaimer{color:#777}
 .theme-light .new-chat{background:#171717;color:#fff}
 .theme-light .settings-open{background:#f6f6f6;border-color:#ddd;color:#444}
+
+.account-password-form{display:grid;gap:8px;margin-top:12px}
+.account-password-form label{color:#aaa;font-size:11px}
+.account-password-form input{width:100%;padding:10px 12px;border:1px solid #393939;border-radius:9px;background:#111;color:#eee;font:inherit;font-size:12px;outline:none}
+.account-password-form input:focus{border-color:#888}
+.account-password-form button:disabled{opacity:.5;cursor:not-allowed}
+.theme-light .account-password-form label{color:#666}
+.theme-light .account-password-form input{background:#fff;border-color:#ddd;color:#171717}
