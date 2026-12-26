@@ -7,7 +7,8 @@ import OpenAI from "openai";
 import { Bot } from "grammy";
 import { z } from "zod";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -115,7 +116,8 @@ if (telegramToken) {
   });
 }
 
-const webDist = resolve(process.cwd(), "apps/web/dist");
+const currentDir = dirname(fileURLToPath(import.meta.url));
+const webDist = resolve(currentDir, "../../web/dist");
 if (existsSync(webDist)) {
   app.use(express.static(webDist));
   app.get("/{*splat}", (_req, res) => res.sendFile(resolve(webDist, "index.html")));
