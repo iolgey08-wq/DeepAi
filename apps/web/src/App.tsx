@@ -5,25 +5,35 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 type Message = { role: "user" | "assistant"; content: string };
+type Conversation = { id: string; title: string; updatedAt: number; messages: Message[] };
+
+function loadConversations(): Conversation[] {
+  try {
+    const raw = localStorage.getItem("deepai-conversations");
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is Conversation => item !== null && typeof item === "object" && typeof item.id === "string" && typeof item.title === "string" && typeof item.updatedAt === "number" && Array.isArray(item.messages)).slice(0, 30);
+  } catch { return []; }
+}
+
+function loadLegacyMessages(): Message[] {
+  try {
+    const raw = localStorage.getItem("deepai-chat-history");
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is Message => item !== null && typeof item === "object" && (item.role === "user" || item.role === "assistant") && typeof item.content === "string").slice(-100);
+  } catch { return []; }
+}
 type ServiceStatus = "checking" | "ready" | "needs-key" | "offline";
 const suggestions = ["Объясни сложную тему простыми словами", "Помоги написать и проверить код", "Составь план обучения на неделю"];
 
 export default function App() {
+  const [conversations, setConversations] = useState<Conversation[]>(loadConversations);
+  const [activeConversationId, setActiveConversationId] = useState(() => localStorage.getItem("deepai-active-conversation") || crypto.randomUUID());
   const [messages, setMessages] = useState<Message[]>(() => {
-    try {
-      const saved = localStorage.getItem("deepai-chat-history");
-      if (!saved) return [];
-      const parsed: unknown = JSON.parse(saved);
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter((item): item is Message =>
-        item !== null &&
-        typeof item === "object" &&
-        (item.role === "user" || item.role === "assistant") &&
-        typeof item.content === "string"
-      ).slice(-100);
-    } catch {
-      return [];
-    }
+    const activeId = localStorage.getItem("deepai-active-conversation");
+    const savedConversation = loadConversations().find((item) => item.id === activeId);
+    return savedConversation?.messages ?? loadLegacyMessages();
   });
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -56,8 +66,19 @@ export default function App() {
   }, []);
   useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, busy]);
   useEffect(() => {
-    try { localStorage.setItem("deepai-chat-history", JSON.stringify(messages)); } catch { /* storage may be unavailable */ }
-  }, [messages]);
+    setConversations((current) => {
+      const firstUserMessage = messages.find((message) => message.role === "user")?.content ?? "";
+      const conversation: Conversation = { id: activeConversationId, title: firstUserMessage ? firstUserMessage.slice(0, 38) : "Новый чат", updatedAt: Date.now(), messages };
+      return [conversation, ...current.filter((item) => item.id !== activeConversationId)].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30);
+    });
+  }, [messages, activeConversationId]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("deepai-conversations", JSON.stringify(conversations));
+      localStorage.setItem("deepai-active-conversation", activeConversationId);
+      localStorage.setItem("deepai-chat-history", JSON.stringify(messages));
+    } catch { /* storage may be unavailable */ }
+  }, [conversations, activeConversationId, messages]);
 
   async function send(text = draft) {
     const value = text.trim();
@@ -167,7 +188,10 @@ export default function App() {
   return <main className="shell">
     <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
       <div className="brand"><div className="brand-mark"><Sparkles size={20} /></div><span>Deep<span className="accent">Ai</span></span></div>
-      <button className="new-chat" onClick={() => { setMessages([]); setMenuOpen(false); }}><Plus size={17} /> Новый чат</button>
+      <button className="new-chat" onClick={() => { setActiveConversationId(crypto.randomUUID()); setMessages([]); setMenuOpen(false); }}><Plus size={17} /> Новый чат</button>
+      <div className="conversation-list">
+        {conversations.map((conversation) => <button key={conversation.id} className={"conversation-link " + (conversation.id === activeConversationId ? "active" : "")} onClick={() => { setActiveConversationId(conversation.id); setMessages(conversation.messages); setMenuOpen(false); }}><span>{conversation.title}</span></button>)}
+      </div>
       <div className="side-bottom"><div className="model-chip"><span className="pulse" /> GPT-6.3 Astra</div><div className="side-caption">Ваш интеллектуальный помощник</div></div>
     </aside>
     <section className="workspace">
