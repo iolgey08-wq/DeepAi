@@ -15,6 +15,7 @@ import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fit
 import { BoundedCache } from "./bounded-cache.js";
 import { ConcurrencyGate } from "./concurrency-gate.js";
 import { createOwnerToken, createSessionToken, verifyOwnerToken, verifySessionToken } from "./session-security.js";
+import { createAdminSessionToken, verifyAdminSessionToken, verifyAdminUnlockCode } from "./account-security.js";
 import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
 const app = express();
@@ -33,6 +34,7 @@ const openaiTimeoutMs = positiveInt(process.env.OPENAI_TIMEOUT_MS, 180_000);
 const openaiMaxRetries = nonNegativeInt(process.env.OPENAI_MAX_RETRIES, 2);
 const openai = apiKey ? new OpenAI({ apiKey, timeout: openaiTimeoutMs, maxRetries: openaiMaxRetries }) : null;
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
+const adminUnlockCode = process.env.ADMIN_UNLOCK_CODE;
 const configuredSessionSecret = process.env.SESSION_SECRET;
 if (accessPassword && accessPassword.length > 256) {
   throw new Error("APP_ACCESS_PASSWORD must not exceed 256 characters");
@@ -119,6 +121,43 @@ function ensureOwnerCookie(req: express.Request, res: express.Response) {
 const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false });
 const conversationWriteLimiter = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false });
 
+const adminUnlockLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false });
+function getAdminSessionToken(req: express.Request) {
+  const cookie = req.headers.cookie ?? "";
+  return cookie.match(/(?:^|;\\s*)deepai_admin=([^;]+)/)?.[1] ?? "";
+}
+function isAdminAuthenticated(req: express.Request) {
+  return verifyAdminSessionToken(getAdminSessionToken(req), sessionSecret);
+}
+
+app.post("/api/admin/unlock", express.json({ limit: "16kb" }), adminUnlockLimiter, (req, res) => {
+  if (!isAuthenticated(req)) return res.status(401).json({ error: "Сначала войдите в DeepAi" });
+  const code = typeof req.body?.code === "string" ? req.body.code : "";
+  if (!verifyAdminUnlockCode(code, adminUnlockCode)) {
+    return res.status(403).json({ error: "Неверный код доступа или администрирование не настроено" });
+  }
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  const cookie = `deepai_admin=${createAdminSessionToken(sessionSecret)}; HttpOnly; SameSite=Strict; Path=/api/admin; Max-Age=1800${secure}`;
+  res.setHeader("Set-Cookie", cookie);
+  res.json({ ok: true, expiresInSeconds: 1800 });
+});
+
+app.get("/api/admin/status", (req, res) => {
+  res.json({ authenticated: isAdminAuthenticated(req), configured: Boolean(adminUnlockCode) });
+});
+
+app.post("/api/admin/lock", (_req, res) => {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  res.setHeader("Set-Cookie", `deepai_admin=; HttpOnly; SameSite=Strict; Path=/api/admin; Max-Age=0${secure}`);
+  res.json({ ok: true });
+});
+
+function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (isAdminAuthenticated(req)) return next();
+  return res.status(403).json({ error: "Требуется подтверждение прав администратора" });
+}
+
+
 app.get("/api/auth/status", (req, res) => {
   res.json({ required: Boolean(accessPassword), authenticated: isAuthenticated(req) });
 });
@@ -195,6 +234,26 @@ function trackModelUsage(req: express.Request, inputTokens?: number, outputToken
 }
 
 const webConcurrency = new ConcurrencyGate(limits.concurrent, limits.globalConcurrent);
+
+app.get("/api/admin/overview", requireAdmin, (_req, res) => {
+  res.json({
+    model,
+    reasoningEffort,
+    service: { apiConfigured: Boolean(openai), databaseConfigured: Boolean(database), telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN) },
+    limits: {
+      requestsPerMinute: limits.perMinute,
+      requestsPerDay: limits.perDay,
+      dailyInputTokens: limits.dailyInputTokens,
+      dailyOutputTokens: limits.dailyOutputTokens,
+      maxInputTokens: limits.inputTokens,
+      maxOutputTokens: limits.outputTokens,
+      concurrentPerVisitor: limits.concurrent,
+      concurrentGlobal: limits.globalConcurrent
+    },
+    adminSessionSeconds: 1800
+  });
+});
+
 function limitConcurrentGenerations(req: express.Request, res: express.Response, next: express.NextFunction) {
   const key = req.ip || req.socket.remoteAddress || "unknown";
   const reservation = webConcurrency.acquire(key);
