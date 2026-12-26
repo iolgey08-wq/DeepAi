@@ -76,6 +76,8 @@ export default function App() {
   const [accountMode, setAccountMode] = useState(false);
   const [authError, setAuthError] = useState("");
   const [usage, setUsage] = useState<UsageStats | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">(() => localStorage.getItem("deepai-theme") === "light" ? "light" : "dark");
   const [adminDialogOpen, setAdminDialogOpen] = useState(false);
   const [adminCode, setAdminCode] = useState("");
   const [adminError, setAdminError] = useState("");
@@ -466,6 +468,43 @@ export default function App() {
     setConversations((items) => items.map((item) => item.id === activeConversationId ? { ...item, projectId: selectedProjectId } : item));
   }
 
+  useEffect(() => {
+    try { localStorage.setItem("deepai-theme", theme); } catch { /* Optional preference */ }
+  }, [theme]);
+
+  function exportData() {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      conversations,
+      projects,
+      preferences: { theme }
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `deepai-export-${new Date().toISOString().slice(0, 10)}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function clearLocalHistory() {
+    if (!window.confirm("Удалить локальную историю, проекты и закрепления на этом устройстве? Это действие нельзя отменить.")) return;
+    setConversations([]);
+    setProjects([]);
+    setPinnedConversationIds([]);
+    setMessages([]);
+    setActiveConversationId(crypto.randomUUID());
+    try {
+      localStorage.removeItem("deepai-conversations");
+      localStorage.removeItem("deepai-chat-history");
+      localStorage.removeItem("deepai-projects");
+      localStorage.removeItem("deepai-pinned-conversations");
+      localStorage.removeItem("deepai-active-conversation");
+    } catch { /* Storage may be unavailable */ }
+    setSettingsOpen(false);
+  }
+
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     setAuthenticated(false);
@@ -503,7 +542,7 @@ export default function App() {
     .filter((conversation) => !historyQuery.trim() || conversation.title.toLowerCase().includes(historyQuery.trim().toLowerCase()) || conversation.messages.some((message) => message.content.toLowerCase().includes(historyQuery.trim().toLowerCase())))
     .sort((a, b) => Number(pinnedConversationIds.includes(b.id)) - Number(pinnedConversationIds.includes(a.id)) || b.updatedAt - a.updatedAt);
 
-  return <main className={"shell " + (temporaryChat ? "temporary-mode" : "")}>
+  return <main className={"shell " + (temporaryChat ? "temporary-mode " : "") + (theme === "light" ? "theme-light" : "")}>
     <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
       <div className="brand"><div className="brand-mark"><span className="brand-glyph" aria-hidden="true" /></div><span>Deep<span className="accent">Ai</span></span></div>
       <button className="new-chat" onClick={() => { setTemporaryChat(false); setActiveConversationId(crypto.randomUUID()); setMessages([]); setMenuOpen(false); }}><Plus size={17} /> Новый чат</button>
@@ -526,7 +565,7 @@ export default function App() {
         })}
         {visibleConversations.length === 0 && <div className="history-empty">{historyQuery ? "Ничего не найдено" : "Пока нет диалогов"}</div>}
       </div>
-      <div className="side-bottom"><div className="model-chip"><span className="pulse" /> GPT-6.3 Astra</div><div className="side-caption">Ваш интеллектуальный помощник</div></div>
+      <div className="side-bottom"><div className="model-chip"><span className="pulse" /> GPT-6.3 Astra</div><div className="side-caption">Ваш интеллектуальный помощник</div><button className="settings-open" type="button" onClick={() => setSettingsOpen(true)}><User size={14}/> Настройки</button></div>
     </aside>
     <section className="workspace">
       <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span> GPT-6.3 Astra <span className="model-label">Мощная модель</span></div><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "Сервис готов"}</>}</div>{authRequired && <button className="logout" onClick={() => void logout()}>Выйти</button>}</header>
@@ -540,6 +579,14 @@ export default function App() {
       </div>
       <footer className="composer-wrap">{attachmentError && <div className="attachment-error">{attachmentError}</div>}{pendingFiles.length > 0 && <div className="attachment-tray">{pendingFiles.map((file, index) => <div className="attachment-chip" key={file.name + index}>{file.kind === "image" ? <span>Изображение</span> : <FileText size={13}/>}<span>{file.name}</span><button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Удалить вложение">×</button></div>)}</div>}<form className="composer" onSubmit={submit}><input ref={fileInputRef} className="file-input" type="file" multiple accept=".pdf,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/pdf,text/plain,text/csv,application/json" onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /><button className="attach-button" type="button" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файлы"><Paperclip size={18}/></button><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim() && pendingFiles.length === 0} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
     </section>
+    {settingsOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
+      <section className="admin-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div className="admin-dialog-head"><div><div className="admin-kicker">ПЕРСОНАЛИЗАЦИЯ</div><h2 id="settings-title">Настройки DeepAi</h2></div><button className="admin-close" onClick={() => setSettingsOpen(false)} aria-label="Закрыть">×</button></div>
+        <div className="settings-section"><h3>Внешний вид</h3><p>Обе темы сохраняют монохромный стиль DeepAi.</p><div className="settings-choice"><button type="button" className={theme === "dark" ? "selected" : ""} onClick={() => setTheme("dark")}>Тёмная тема</button><button type="button" className={theme === "light" ? "selected" : ""} onClick={() => setTheme("light")}>Светлая тема</button></div></div>
+        <div className="settings-section"><h3>Данные и приватность</h3><p>Экспортируйте копию диалогов и проектов в JSON. Экспорт создаётся в браузере.</p><button className="settings-action" type="button" onClick={exportData}>Экспортировать мои данные</button><p className="settings-warning">Очистка удаляет локальную копию истории и проектов на этом устройстве. Серверные данные аккаунта не удаляются.</p><button className="settings-danger" type="button" onClick={clearLocalHistory}>Очистить локальные данные</button></div>
+        <div className="settings-section"><h3>Аккаунт и модель</h3><p>Модель сейчас задаётся серверной конфигурацией. Переключение появится после подключения и проверки дополнительных моделей.</p><div className="settings-readonly">Текущая модель: GPT-6.3 Astra</div></div>
+      </section>
+    </div>}
     {adminDialogOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAdminDialogOpen(false); }}>
       <section className="admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-title">
         <div className="admin-dialog-head"><div><div className="admin-kicker">ЗАКРЫТЫЙ РАЗДЕЛ</div><h2 id="admin-title">Администрирование DeepAi</h2></div><button className="admin-close" onClick={() => setAdminDialogOpen(false)} aria-label="Закрыть">×</button></div>
