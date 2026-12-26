@@ -3,7 +3,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
-import OpenAI from "openai";
+import OpenAI, { toFile } from "openai";
 import { Bot } from "grammy";
 import { z } from "zod";
 import { existsSync } from "node:fs";
@@ -146,7 +146,7 @@ function limitConcurrentGenerations(req: express.Request, res: express.Response,
 }
 app.use(["/api/chat", "/api/chat/stream"], limitConcurrentGenerations);
 
-function inputWithinLimit(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number } }>) {
+function inputWithinLimit(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>) {
   return estimateInputTokens(messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT)) <= limits.inputTokens;
 }
 
@@ -165,7 +165,7 @@ const messageSchema = z.object({
 }).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length) || Boolean(message.audio), "Message must contain text or an attachment").refine((message) => !(message.images?.length || message.files?.length || message.audio) || message.role === "user", "Attachments are only supported on user messages");
 const chatSchema = z.object({
   messages: z.array(messageSchema).min(1).max(60)
-});
+}).refine((payload) => payload.messages.filter((message) => message.video).length <= 1, "Only one video can be processed per request");
 
 const database = process.env.DATABASE_URL
   ? new Pool({
@@ -369,7 +369,8 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
     attachments: {
       images: { enabled: true, mimeTypes: ["image/png", "image/jpeg", "image/webp"], maxPerMessage: 4, maxBytesEach: 4 * 1024 * 1024 },
       files: { enabled: true, mimeTypes: ["application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"], extensions: ["pdf", "txt", "md", "csv", "json"], maxPerMessage: 2, maxBytesEach: 4 * 1024 * 1024 },
-      audio: { enabled: true, mimeTypes: ["audio/mpeg", "audio/mp4", "audio/wav", "audio/webm", "audio/ogg", "audio/pcm"], maxPerMessage: 1, maxBytesEach: 16 * 1024 * 1024, maxDurationMinutes: 20 }
+      audio: { enabled: true, mimeTypes: ["audio/mpeg", "audio/mp4", "audio/wav", "audio/webm", "audio/ogg", "audio/pcm"], maxPerMessage: 1, maxBytesEach: 16 * 1024 * 1024, maxDurationMinutes: 20 },
+      video: { enabled: process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING === "true", mimeTypes: ["video/mp4"], maxPerRequest: 1, maxBytesEach: 12 * 1024 * 1024 }
     },
     tools: {
       webSearch: process.env.DEEPAI_ENABLE_WEB_SEARCH === "true",
