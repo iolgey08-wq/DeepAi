@@ -122,6 +122,9 @@ export default function App() {
   const [imageError, setImageError] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
+  const imageDialogRef = useRef<HTMLElement>(null);
+  const settingsDialogRef = useRef<HTMLElement>(null);
+  const adminDialogRef = useRef<HTMLElement>(null);
   const shouldAutoScroll = useRef(true);
   const historySearchRef = useRef<HTMLInputElement>(null);
   const conversationSearchRef = useRef<HTMLInputElement>(null);
@@ -227,6 +230,40 @@ export default function App() {
       });
     return () => { cancelled = true; };
   }, [authChecking, authRequired, authenticated, activeConversationId]);
+
+  const activeDialogRef = imageDialogOpen ? imageDialogRef : settingsOpen ? settingsDialogRef : adminDialogRef;
+  useEffect(() => {
+    const dialog = activeDialogRef.current;
+    if (!dialog) return;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const selector = "button:not([disabled]), input:not([type='file']):not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])";
+    const getFocusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(selector)).filter((element) => element.offsetWidth > 0 || element.offsetHeight > 0 || element === document.activeElement);
+    const focusable = getFocusable();
+    (focusable[0] ?? dialog).focus();
+    const onDialogKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      const items = getFocusable();
+      if (!items.length) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onDialogKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onDialogKeyDown);
+      if (previouslyFocused?.isConnected) previouslyFocused.focus();
+    };
+  }, [imageDialogOpen, settingsOpen, adminDialogOpen]);
 
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
@@ -922,7 +959,7 @@ export default function App() {
       <footer className={`composer-wrap ${draggingFiles ? "dragging-files" : ""}`} onDragEnter={(event: DragEvent<HTMLElement>) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDraggingFiles(true); } }} onDragOver={(event: DragEvent<HTMLElement>) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDragLeave={(event: DragEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingFiles(false); }} onDrop={(event: DragEvent<HTMLElement>) => { event.preventDefault(); setDraggingFiles(false); void attachFiles(event.dataTransfer.files); }}>{draggingFiles && <div className="drop-overlay" aria-live="polite"><Paperclip size={22}/><strong>Отпустите файлы, чтобы прикрепить</strong><span>Изображения PNG/JPEG/WebP · документы PDF/TXT</span></div>}{(toolCapabilities.webSearch || toolCapabilities.codeInterpreter) && <div className="tool-toggles" aria-label="Инструменты для этого запроса">{toolCapabilities.webSearch && <button type="button" className={webSearchEnabled ? "active" : ""} aria-pressed={webSearchEnabled} onClick={() => setWebSearchEnabled((value) => !value)} disabled={busy}><Globe size={14}/> Поиск в интернете</button>}{toolCapabilities.codeInterpreter && <button type="button" className={codeInterpreterEnabled ? "active" : ""} aria-pressed={codeInterpreterEnabled} onClick={() => setCodeInterpreterEnabled((value) => !value)} disabled={busy}><Code2 size={14}/> Анализ кода</button>}</div>}{attachmentError && <div className="attachment-error">{attachmentError}</div>}{pendingFiles.length > 0 && <div className="attachment-tray">{pendingFiles.map((file, index) => <div className="attachment-chip" key={file.name + index} title={file.name}>{file.kind === "image" ? <img className="attachment-thumb" src={file.data} alt=""/> : <FileText size={15}/>}<span>{file.name}</span><button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Удалить вложение ${file.name}`}>×</button></div>)}</div>}<form className="composer" onSubmit={submit}><input ref={fileInputRef} className="file-input" type="file" multiple accept=".pdf,.txt,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/pdf,text/plain" onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /><button className="attach-button" type="button" onClick={() => { setImageDialogOpen(true); setImageError(""); }} aria-label="Создать изображение" title="Создать изображение"><Sparkles size={17}/></button><button className="attach-button" type="button" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файлы"><Paperclip size={18}/></button><textarea ref={composerInputRef} aria-label="Сообщение для DeepAi" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim() && pendingFiles.length === 0} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
     </section>
     {imageDialogOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !imageBusy) setImageDialogOpen(false); }}>
-      <section className="admin-dialog image-dialog" role="dialog" aria-modal="true" aria-labelledby="image-title">
+      <section ref={imageDialogRef} tabIndex={-1} className="admin-dialog image-dialog" role="dialog" aria-modal="true" aria-labelledby="image-title">
         <div className="admin-dialog-head"><div><div className="admin-kicker">DEEPAI IMAGE</div><h2 id="image-title">Генератор изображений</h2></div><button className="admin-close" type="button" onClick={() => setImageDialogOpen(false)} disabled={imageBusy} aria-label="Закрыть">×</button></div>
         <form className="image-generator-form" onSubmit={(event) => void generateImage(event)}>
           <label htmlFor="image-prompt">Опишите изображение</label>
@@ -943,7 +980,7 @@ export default function App() {
       </section>
     </div>}
     {settingsOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
-      <section className="admin-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <section ref={settingsDialogRef} tabIndex={-1} className="admin-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div className="admin-dialog-head"><div><div className="admin-kicker">ПЕРСОНАЛИЗАЦИЯ</div><h2 id="settings-title">Настройки DeepAi</h2></div><button className="admin-close" onClick={() => setSettingsOpen(false)} aria-label="Закрыть">×</button></div>
         <div className="settings-section"><h3>Внешний вид</h3><p>Обе темы сохраняют монохромный стиль DeepAi.</p><div className="settings-choice"><button type="button" className={theme === "dark" ? "selected" : ""} onClick={() => setTheme("dark")}>Тёмная тема</button><button type="button" className={theme === "light" ? "selected" : ""} onClick={() => setTheme("light")}>Светлая тема</button></div></div>
         <div className="settings-section"><h3>Данные и приватность</h3><p>Экспортируйте резервную копию диалогов, проектов, закреплений и темы в JSON или восстановите её на этом устройстве.</p><button className="settings-action" type="button" onClick={exportData}>Экспортировать мои данные</button><input ref={importInputRef} className="file-input" type="file" accept="application/json,.json" onChange={(event) => { void importData(event.target.files?.[0]); }} /><button className="settings-action" type="button" onClick={() => importInputRef.current?.click()}>Импортировать резервную копию JSON</button><p className="settings-warning">Импорт объединяет данные по ID и может заменить совпадающие диалоги или проекты. Очистка удаляет локальную копию истории и проектов на этом устройстве. Серверные данные аккаунта не удаляются.</p><button className="settings-danger" type="button" onClick={clearLocalHistory}>Очистить локальные данные</button></div>
@@ -952,7 +989,7 @@ export default function App() {
       </section>
     </div>}
     {adminDialogOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAdminDialogOpen(false); }}>
-      <section className="admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-title">
+      <section ref={adminDialogRef} tabIndex={-1} className="admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-title">
         <div className="admin-dialog-head"><div><div className="admin-kicker">ЗАКРЫТЫЙ РАЗДЕЛ</div><h2 id="admin-title">Администрирование DeepAi</h2></div><button className="admin-close" onClick={() => setAdminDialogOpen(false)} aria-label="Закрыть">×</button></div>
         {adminOverview ? <>
           <div className="admin-status-line"><span className="admin-status-dot" /> Административная сессия активна · 30 минут</div>
