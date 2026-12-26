@@ -133,7 +133,7 @@ const conversationWriteLimiter = rateLimit({ windowMs: 60_000, limit: 10, standa
 const adminUnlockLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false });
 function getAdminSessionToken(req: express.Request) {
   const cookie = req.headers.cookie ?? "";
-  return cookie.match(/(?:^|;\\s*)deepai_admin=([^;]+)/)?.[1] ?? "";
+  return cookie.match(/(?:^|;\s*)deepai_admin=([^;]+)/)?.[1] ?? "";
 }
 function isAdminAuthenticated(req: express.Request) {
   // Admin privileges require both a valid user login and a separate short-lived admin session.
