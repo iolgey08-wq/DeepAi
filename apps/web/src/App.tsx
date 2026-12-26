@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 
 type Message = { role: "user" | "assistant"; content: string };
 type Conversation = { id: string; title: string; updatedAt: number; messages: Message[] };
+type UsageStats = { dateUtc: string; requests: number; estimatedInputTokens: number; estimatedOutputTokens: number; activeGenerations: number; limits: { perDay: number; inputTokens: number; outputTokens: number } };
 
 function isMessage(value: unknown): value is Message {
   if (value === null || typeof value !== "object") return false;
@@ -50,6 +51,7 @@ export default function App() {
   const [authenticated, setAuthenticated] = useState(false);
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
+  const [usage, setUsage] = useState<UsageStats | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
 
@@ -70,6 +72,16 @@ export default function App() {
       setStatus(health.openaiConfigured ? "ready" : "needs-key");
     }).catch(() => setStatus("offline"));
   }, []);
+  async function refreshUsage() {
+    try {
+      const response = await fetch("/api/usage");
+      if (response.ok) setUsage(await response.json() as UsageStats);
+    } catch { /* usage display is optional */ }
+  }
+
+  useEffect(() => {
+    if (!authChecking && (!authRequired || authenticated)) void refreshUsage();
+  }, [authChecking, authRequired, authenticated]);
   useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, busy]);
   useEffect(() => {
     setConversations((current) => {
@@ -144,6 +156,7 @@ export default function App() {
     } finally {
       if (activeRequest.current === controller) activeRequest.current = null;
       setBusy(false);
+      void refreshUsage();
     }
   }
 
@@ -212,7 +225,7 @@ export default function App() {
           <div className="suggestions">{suggestions.map((item) => <button key={item} onClick={() => void send(item)}>{item}<span>↗</span></button>)}</div>
         </div> : <div className="messages">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div><div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div></div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
       </div>
-      <footer className="composer-wrap"><form className="composer" onSubmit={submit}><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim()} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div></footer>
+      <footer className="composer-wrap"><form className="composer" onSubmit={submit}><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim()} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">Сегодня: {usage.requests}/{usage.limits.perDay} запросов · вход: ~{usage.estimatedInputTokens.toLocaleString("ru-RU")} токенов · выход: ~{usage.estimatedOutputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
     </section>
   </main>;
 }
