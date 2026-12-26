@@ -468,6 +468,13 @@ app.post("/api/chat/stream", async (req, res) => {
   const outputBudget = Math.min(limits.outputTokens, limits.dailyOutputTokens - usage.outputTokens);
   if (usage.inputTokens + estimatedInput > limits.dailyInputTokens || outputBudget <= 0) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
   if (!openai) return res.status(503).json({ error: "OPENAI_API_KEY is not configured on the server" });
+  let prepared: Awaited<ReturnType<typeof prepareResponsesInput>>;
+  try {
+    prepared = await prepareResponsesInput(parsed.data.messages);
+  } catch (error) {
+    console.error("Could not prepare chat attachments:", error);
+    return res.status(503).json({ error: "Не удалось подготовить вложение для анализа" });
+  }
 
   res.status(200);
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -483,7 +490,7 @@ app.post("/api/chat/stream", async (req, res) => {
       model,
       reasoning: { effort: "high" },
       instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
-      input: toResponsesInput(parsed.data.messages),
+      input: prepared.input,
       tools: getAssistantTools(),
       max_output_tokens: outputBudget,
       stream: true
@@ -506,6 +513,8 @@ app.post("/api/chat/stream", async (req, res) => {
       res.write(`data: ${JSON.stringify({ error: "Сервис ИИ временно недоступен" })}\n\n`);
       res.end();
     }
+  } finally {
+    await prepared.cleanup();
   }
 });
 
