@@ -112,6 +112,7 @@ function ensureOwnerCookie(req: express.Request, res: express.Response) {
 }
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false });
+const conversationWriteLimiter = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false });
 
 app.get("/api/auth/status", (req, res) => {
   res.json({ required: Boolean(accessPassword), authenticated: isAuthenticated(req) });
@@ -288,7 +289,7 @@ app.get("/api/conversations", async (req, res) => {
     .map(([key, messages]) => ({ id: key.slice(prefix.length), messages }));
   res.json({ conversations });
 });
-app.put("/api/conversations/:id", express.json({ limit: "48mb" }), async (req, res) => {
+app.put("/api/conversations/:id", conversationWriteLimiter, express.json({ limit: "48mb" }), async (req, res) => {
   const id = conversationIdSchema.safeParse(req.params.id);
   const parsed = z.object({ messages: conversationMessagesSchema }).safeParse(req.body);
   if (!id.success || !parsed.success) return res.status(400).json({ error: "Некорректный диалог" });
