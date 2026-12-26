@@ -213,9 +213,9 @@ export default function App() {
     };
   }, [conversations, activeConversationId, authRequired, authenticated]);
 
-  async function send(text = draft) {
+  async function send(text = draft, replaceLast = false) {
     const value = text.trim();
-    if ((!value && pendingFiles.length === 0) || busy) return;
+    if ((!replaceLast && !value && pendingFiles.length === 0) || busy) return;
     const userMessage: Message = {
       role: "user",
       content: value || "Проанализируй, пожалуйста, прикреплённые файлы.",
