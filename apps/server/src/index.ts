@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { assistantInstructions, estimateInputTokens, toResponsesInput, getAssistantInstructions } from "./assistant-engine.js";
 
 const app = express();
@@ -146,7 +146,7 @@ function limitConcurrentGenerations(req: express.Request, res: express.Response,
 app.use(["/api/chat", "/api/chat/stream"], limitConcurrentGenerations);
 
 function inputWithinLimit(messages: Array<{ role: "user" | "assistant"; content: string }>) {
-  return estimateInputTokens(messages) <= limits.inputTokens;
+  return estimateInputTokens(messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT)) <= limits.inputTokens;
 }
 
 const messageSchema = z.object({
@@ -165,6 +165,82 @@ const database = process.env.DATABASE_URL
       ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined
     })
   : null;
+const webHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string }>>();
+function webOwnerKey(req: express.Request) {
+  const token = getSessionToken(req);
+  if (token) return createHash("sha256").update(token).digest("hex").slice(0, 24);
+  return createHash("sha256").update(currentUsageKey(req)).digest("hex").slice(0, 24);
+}
+function webConversationKey(req: express.Request, id: string) {
+  return `${webOwnerKey(req)}:${id}`;
+}
+const conversationIdSchema = z.string().uuid();
+app.get("/api/conversations", requireAccess, async (req, res) => {
+  const prefix = `${webOwnerKey(req)}:`;
+  if (database && await databaseReady) {
+    try {
+      const result = await database.query(
+        "SELECT conversation_id, messages, updated_at FROM deepai_conversations WHERE channel = $1 AND conversation_id LIKE $2 ORDER BY updated_at DESC LIMIT 30",
+        ["web", `${prefix}%`]
+      );
+      return res.json({ conversations: result.rows.map((row) => ({
+        id: String(row.conversation_id).slice(prefix.length),
+        messages: z.array(messageSchema).safeParse(row.messages).success ? row.messages : [],
+        updatedAt: new Date(row.updated_at).getTime()
+      })) });
+    } catch (error) {
+      console.error("Could not load web conversations:", error);
+    }
+  }
+  const conversations = [...webHistory.entries()]
+    .filter(([key]) => key.startsWith(prefix))
+    .slice(-30)
+    .map(([key, messages]) => ({ id: key.slice(prefix.length), messages }));
+  res.json({ conversations });
+});
+app.put("/api/conversations/:id", requireAccess, async (req, res) => {
+  const id = conversationIdSchema.safeParse(req.params.id);
+  const parsed = z.object({ messages: z.array(messageSchema).max(60) }).safeParse(req.body);
+  if (!id.success || !parsed.success) return res.status(400).json({ error: "Некорректный диалог" });
+  const key = webConversationKey(req, id.data);
+  webHistory.set(key, parsed.data.messages);
+  while (webHistory.size > 1000) {
+    const oldest = webHistory.keys().next().value;
+    if (oldest) webHistory.delete(oldest);
+    else break;
+  }
+  if (database && await databaseReady) {
+    try {
+      await database.query(
+        `INSERT INTO deepai_conversations (channel, conversation_id, messages, updated_at)
+         VALUES ($1, $2, $3::jsonb, NOW())
+         ON CONFLICT (channel, conversation_id)
+         DO UPDATE SET messages = EXCLUDED.messages, updated_at = NOW()`,
+        ["web", key, JSON.stringify(parsed.data.messages)]
+      );
+    } catch (error) {
+      console.error("Could not persist web conversation:", error);
+      return res.status(503).json({ error: "Не удалось сохранить диалог в базе данных" });
+    }
+  }
+  res.json({ ok: true, persistent: Boolean(database && await databaseReady) });
+});
+app.delete("/api/conversations/:id", requireAccess, async (req, res) => {
+  const id = conversationIdSchema.safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ error: "Некорректный идентификатор диалога" });
+  const key = webConversationKey(req, id.data);
+  webHistory.delete(key);
+  if (database && await databaseReady) {
+    try {
+      await database.query("DELETE FROM deepai_conversations WHERE channel = $1 AND conversation_id = $2", ["web", key]);
+    } catch (error) {
+      console.error("Could not delete web conversation:", error);
+      return res.status(503).json({ error: "Не удалось удалить диалог из базы данных" });
+    }
+  }
+  res.json({ ok: true });
+});
+
 const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string }>>();
 type TelegramQuota = { day: string; daily: number; minuteStartedAt: number; minute: number; active: number };
 const telegramQuotas = new Map<string, TelegramQuota>();
