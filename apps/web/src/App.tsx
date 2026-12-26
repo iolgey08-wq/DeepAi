@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 type Message = { role: "user" | "assistant"; content: string };
+type ServiceStatus = "checking" | "ready" | "needs-key" | "offline";
 const suggestions = ["Объясни сложную тему простыми словами", "Помоги написать и проверить код", "Составь план обучения на неделю"];
 
 export default function App() {
@@ -18,12 +19,16 @@ export default function App() {
   });
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [online, setOnline] = useState<boolean | null>(null);
+  const [status, setStatus] = useState<ServiceStatus>("checking");
   const [menuOpen, setMenuOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    fetch("/api/health").then((r) => setOnline(r.ok)).catch(() => setOnline(false));
+    fetch("/api/health").then(async (r) => {
+      if (!r.ok) return setStatus("offline");
+      const health = await r.json();
+      setStatus(health.openaiConfigured ? "ready" : "needs-key");
+    }).catch(() => setStatus("offline"));
   }, []);
   useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, busy]);
   useEffect(() => {
@@ -66,7 +71,7 @@ export default function App() {
       <div className="side-bottom"><div className="model-chip"><span className="pulse" /> GPT-6.3 Astra</div><div className="side-caption">Ваш интеллектуальный помощник</div></div>
     </aside>
     <section className="workspace">
-      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span> GPT-6.3 Astra <span className="model-label">Мощная модель</span></div><div className="connection">{online === false ? <><WifiOff size={14}/> Нет связи</> : <><Wifi size={14}/> {online === null ? "Проверка" : "Сервис готов"}</>}</div></header>
+      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span> GPT-6.3 Astra <span className="model-label">Мощная модель</span></div><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "Сервис готов"}</>}</div></header>
       {menuOpen && <button className="menu-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
       <div className="conversation">
         {messages.length === 0 ? <div className="welcome">
