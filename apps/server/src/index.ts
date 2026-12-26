@@ -406,8 +406,10 @@ app.get("/api/usage", requireAccess, (req, res) => {
     requests: record.requests,
     inputTokens: record.inputTokens,
     outputTokens: record.outputTokens,
-    remainingDailyInputTokens: Math.max(0, limits.dailyInputTokens - record.inputTokens),
-    remainingDailyOutputTokens: Math.max(0, limits.dailyOutputTokens - record.outputTokens),
+    reservedInputTokens: record.reservedInputTokens,
+    reservedOutputTokens: record.reservedOutputTokens,
+    remainingDailyInputTokens: Math.max(0, limits.dailyInputTokens - record.inputTokens - record.reservedInputTokens),
+    remainingDailyOutputTokens: Math.max(0, limits.dailyOutputTokens - record.outputTokens - record.reservedOutputTokens),
     activeGenerations: activeGenerations.get(currentUsageKey(req)) ?? 0,
     limits
   });
