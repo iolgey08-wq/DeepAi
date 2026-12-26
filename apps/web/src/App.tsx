@@ -85,6 +85,7 @@ export default function App() {
   const [adminLoading, setAdminLoading] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const historyLoaded = useRef(false);
   const projectsLoaded = useRef(false);
@@ -500,9 +501,11 @@ export default function App() {
 
   function exportData() {
     const payload = {
+      schemaVersion: 1,
       exportedAt: new Date().toISOString(),
       conversations,
       projects,
+      pinnedConversationIds,
       preferences: { theme }
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -512,6 +515,61 @@ export default function App() {
     anchor.download = `deepai-export-${new Date().toISOString().slice(0, 10)}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
+  }
+
+  async function importData(file: File | undefined) {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      window.alert("Файл импорта слишком большой. Максимальный размер — 5 МиБ.");
+      return;
+    }
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Неверный формат файла");
+      const data = parsed as Record<string, unknown>;
+      if (data.schemaVersion !== undefined && data.schemaVersion !== 1) throw new Error("Версия файла DeepAi не поддерживается");
+      if (!Array.isArray(data.conversations) || !Array.isArray(data.projects)) throw new Error("В файле не найдены диалоги и проекты");
+      const importedConversations = data.conversations.filter((item): item is Conversation =>
+        item !== null && typeof item === "object" &&
+        typeof item.id === "string" && item.id.length > 0 && item.id.length <= 128 &&
+        typeof item.title === "string" && item.title.length <= 200 &&
+        typeof item.updatedAt === "number" && Number.isFinite(item.updatedAt) &&
+        Array.isArray(item.messages) && item.messages.length <= 60 && item.messages.every(isMessage)
+      ).slice(0, 30);
+      const importedProjects = data.projects.filter((item): item is Project =>
+        item !== null && typeof item === "object" &&
+        typeof item.id === "string" && item.id.length > 0 && item.id.length <= 128 &&
+        typeof item.name === "string" && item.name.trim().length > 0 && item.name.length <= 100 &&
+        typeof item.createdAt === "number" && Number.isFinite(item.createdAt)
+      ).slice(0, 100);
+      if (data.conversations.length > 0 && importedConversations.length === 0) throw new Error("В файле нет корректных диалогов");
+      if (data.projects.length > 0 && importedProjects.length === 0) throw new Error("В файле нет корректных проектов");
+      setConversations((current) => {
+        const merged = new Map(current.map((item) => [item.id, item]));
+        for (const item of importedConversations) merged.set(item.id, item);
+        return [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30);
+      });
+      setProjects((current) => {
+        const merged = new Map(current.map((item) => [item.id, item]));
+        for (const item of importedProjects) merged.set(item.id, item);
+        return [...merged.values()].slice(0, 100);
+      });
+      if (Array.isArray(data.pinnedConversationIds)) {
+        const importedPins = data.pinnedConversationIds.filter((id): id is string => typeof id === "string" && importedConversations.some((item) => item.id === id));
+        setPinnedConversationIds((current) => [...new Set([...current, ...importedPins])].slice(0, 30));
+      }
+      const preferences = data.preferences;
+      if (preferences && typeof preferences === "object" && !Array.isArray(preferences)) {
+        const importedTheme = (preferences as Record<string, unknown>).theme;
+        if (importedTheme === "dark" || importedTheme === "light") setTheme(importedTheme);
+      }
+      window.alert("Импорт завершён. Диалогов: " + importedConversations.length + ", проектов: " + importedProjects.length + ". Совпадающие ID обновлены.");
+      setSettingsOpen(false);
+    } catch (error) {
+      window.alert(error instanceof Error ? "Не удалось импортировать данные: " + error.message : "Не удалось прочитать файл импорта.");
+    } finally {
+      if (importInputRef.current) importInputRef.current.value = "";
+    }
   }
 
   function clearLocalHistory() {
@@ -609,7 +667,7 @@ export default function App() {
       <section className="admin-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div className="admin-dialog-head"><div><div className="admin-kicker">ПЕРСОНАЛИЗАЦИЯ</div><h2 id="settings-title">Настройки DeepAi</h2></div><button className="admin-close" onClick={() => setSettingsOpen(false)} aria-label="Закрыть">×</button></div>
         <div className="settings-section"><h3>Внешний вид</h3><p>Обе темы сохраняют монохромный стиль DeepAi.</p><div className="settings-choice"><button type="button" className={theme === "dark" ? "selected" : ""} onClick={() => setTheme("dark")}>Тёмная тема</button><button type="button" className={theme === "light" ? "selected" : ""} onClick={() => setTheme("light")}>Светлая тема</button></div></div>
-        <div className="settings-section"><h3>Данные и приватность</h3><p>Экспортируйте копию диалогов и проектов в JSON. Экспорт создаётся в браузере.</p><button className="settings-action" type="button" onClick={exportData}>Экспортировать мои данные</button><p className="settings-warning">Очистка удаляет локальную копию истории и проектов на этом устройстве. Серверные данные аккаунта не удаляются.</p><button className="settings-danger" type="button" onClick={clearLocalHistory}>Очистить локальные данные</button></div>
+        <div className="settings-section"><h3>Данные и приватность</h3><p>Экспортируйте резервную копию диалогов, проектов, закреплений и темы в JSON или восстановите её на этом устройстве.</p><button className="settings-action" type="button" onClick={exportData}>Экспортировать мои данные</button><input ref={importInputRef} className="file-input" type="file" accept="application/json,.json" onChange={(event) => { void importData(event.target.files?.[0]); }} /><button className="settings-action" type="button" onClick={() => importInputRef.current?.click()}>Импортировать резервную копию JSON</button><p className="settings-warning">Импорт объединяет данные по ID и может заменить совпадающие диалоги или проекты. Очистка удаляет локальную копию истории и проектов на этом устройстве. Серверные данные аккаунта не удаляются.</p><button className="settings-danger" type="button" onClick={clearLocalHistory}>Очистить локальные данные</button></div>
         <div className="settings-section"><h3>Аккаунт и модель</h3><p>Модель сейчас задаётся серверной конфигурацией. Переключение появится после подключения и проверки дополнительных моделей.</p><div className="settings-readonly">Текущая модель: GPT-6.3 Astra</div></div>
       </section>
     </div>}
