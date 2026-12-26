@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Bot, Code2, Copy, FileText, Folder, FolderPlus, GitBranch, Globe, Menu, Paperclip, Pencil, Plus, RefreshCw, Search, Send, Sparkles, Square, Star, Trash2, User, Wifi, WifiOff, X } from "lucide-react";
+import { Bot, Code2, Copy, Download, FileText, Folder, FolderPlus, GitBranch, Globe, Menu, Paperclip, Pencil, Plus, RefreshCw, Search, Send, Sparkles, Square, Star, Trash2, User, Wifi, WifiOff, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -598,6 +598,35 @@ export default function App() {
   }, [theme, authRequired, authenticated]);
 
 
+  function exportCurrentConversation() {
+    if (!messages.length) return;
+    const saved = conversations.find((item) => item.id === activeConversationId);
+    const firstUserMessage = messages.find((message) => message.role === "user")?.content ?? "";
+    const title = saved?.title || firstUserMessage.slice(0, 60) || "Новый диалог";
+    const lines = [
+      "# " + title,
+      "",
+      "Экспортировано из DeepAi · " + new Date().toLocaleString("ru-RU"),
+      "",
+      ...messages.flatMap((message) => {
+        const heading = message.role === "user" ? "## Вы" : "## DeepAi";
+        const attachments = [
+          ...(message.files ?? []).map((file) => "- Вложение: " + file.filename),
+          ...(message.images ?? []).map((_, index) => "- Прикреплённое изображение " + (index + 1))
+        ];
+        return [heading, "", message.content, ...(attachments.length ? ["", ...attachments] : []), ""];
+      })
+    ];
+    const safeName = title.toLowerCase().replace(/[^\p{L}\p{N}-]+/gu, "-").replace(/^-|-$/g, "").slice(0, 48) || "dialog";
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `deepai-${safeName}.md`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function exportData() {
     const payload = {
       schemaVersion: 1,
@@ -774,7 +803,7 @@ export default function App() {
       <div className="side-bottom"><div className="model-chip"><span className="pulse" /> Astra 6.3</div><div className="side-caption">Ваш интеллектуальный помощник</div><button className="settings-open" type="button" onClick={() => setSettingsOpen(true)}><User size={14}/> Настройки</button></div>
     </aside>
     <section className="workspace">
-      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span><span>Astra 6.3</span><span className="model-label">ИИ-ассистент</span></div><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "Сервис готов"}</>}</div>{authRequired && <button className="logout" onClick={() => void logout()}>Выйти</button>}</header>
+      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span><span>Astra 6.3</span><span className="model-label">ИИ-ассистент</span></div><div className="topbar-actions"><button className="export-chat" type="button" onClick={exportCurrentConversation} disabled={!messages.length} title="Скачать текущий диалог в Markdown"><Download size={14}/> Экспорт</button><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "Сервис готов"}</>}</div></div>{authRequired && <button className="logout" onClick={() => void logout()}>Выйти</button>}</header>
       {menuOpen && <button className="menu-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
       <div className="conversation">
         {messages.length === 0 ? <div className="welcome">
