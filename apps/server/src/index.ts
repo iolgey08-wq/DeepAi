@@ -513,10 +513,10 @@ async function prepareResponsesInput(messages: AssistantRequestMessage[], signal
   }
 }
 
-async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>, maxOutputTokens = limits.outputTokens) {
+async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>, maxOutputTokens = limits.outputTokens, signal?: AbortSignal) {
   if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
-  const prepared = await prepareResponsesInput(messages);
+  const prepared = await prepareResponsesInput(messages, signal);
   try {
     const response = await openai.responses.create({
       model,
@@ -525,7 +525,7 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
       input: prepared.input,
       tools: getAssistantTools(),
       max_output_tokens: maxOutputTokens
-    });
+    }, { signal });
     return { text: response.output_text?.trim() || "Не удалось получить текстовый ответ. Попробуйте ещё раз.", usage: response.usage };
   } finally {
     await prepared.cleanup();
@@ -548,8 +548,12 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     requestOutputLimit: limits.outputTokens
   });
   if (!reservation) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
+  const abortController = new AbortController();
+  res.once("close", () => {
+    if (!res.writableEnded) abortController.abort();
+  });
   try {
-    const result = await generateReply(requestMessages, reservation.outputTokens);
+    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal);
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens);
     res.json({ reply: result.text, model, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
