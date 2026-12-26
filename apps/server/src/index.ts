@@ -24,7 +24,7 @@ const sessionSecret = process.env.SESSION_SECRET || randomBytes(32).toString("he
 
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "22mb" }));
 const positiveInt = (value: string | undefined, fallback: number) => {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
@@ -144,14 +144,15 @@ function limitConcurrentGenerations(req: express.Request, res: express.Response,
 }
 app.use(["/api/chat", "/api/chat/stream"], limitConcurrentGenerations);
 
-function inputWithinLimit(messages: Array<{ role: "user" | "assistant"; content: string }>) {
+function inputWithinLimit(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[] }>) {
   return estimateInputTokens(messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT)) <= limits.inputTokens;
 }
 
 const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
-  content: z.string().min(1).max(20000)
-});
+  content: z.string().max(20000),
+  images: z.array(z.string().max(5_600_000).regex(/^data:image\\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/).refine((value) => { const encoded = value.slice(value.indexOf(",") + 1); return Math.floor(encoded.length * 3 / 4) <= 4 * 1024 * 1024; })).max(4).optional()
+}).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length), "Message must contain text or an image");
 const chatSchema = z.object({
   messages: z.array(messageSchema).min(1).max(60)
 });
@@ -164,7 +165,7 @@ const database = process.env.DATABASE_URL
       ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined
     })
   : null;
-const webHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string }>>();
+const webHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[] }>>();
 function webOwnerKey(req: express.Request) {
   const token = getSessionToken(req);
   if (token) return createHash("sha256").update(token).digest("hex").slice(0, 24);
@@ -240,7 +241,7 @@ app.delete("/api/conversations/:id", requireAccess, async (req, res) => {
   res.json({ ok: true });
 });
 
-const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string }>>();
+const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[] }>>();
 type TelegramQuota = { day: string; daily: number; minuteStartedAt: number; minute: number; active: number };
 const telegramQuotas = new Map<string, TelegramQuota>();
 function getTelegramQuota(key: string) {
@@ -290,7 +291,7 @@ async function loadTelegramHistory(key: string) {
   return telegramHistory.get(key) ?? [];
 }
 
-async function saveTelegramHistory(key: string, messages: Array<{ role: "user" | "assistant"; content: string }>) {
+async function saveTelegramHistory(key: string, messages: Array<{ role: "user" | "assistant"; content: string; images?: string[] }>) {
   telegramHistory.set(key, messages);
   if (telegramHistory.size > 2000) {
     const oldestKey = telegramHistory.keys().next().value;
@@ -349,7 +350,7 @@ app.get("/api/health", async (_req, res) => {
   });
 });
 
-async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string }>) {
+async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[] }>) {
   if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
   const response = await openai.responses.create({
@@ -396,7 +397,7 @@ app.post("/api/chat/stream", async (req, res) => {
     const stream = await openai.responses.create({
       model,
       reasoning: { effort: "high" },
-      instructions: assistantInstructions,
+      instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
       input: toResponsesInput(parsed.data.messages),
       max_output_tokens: limits.outputTokens,
       stream: true
