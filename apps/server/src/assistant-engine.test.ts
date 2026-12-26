@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assistantInstructions, calculateDailyTokenBudget, reserveDailyTokenBudget, estimateInputTokens, fitConversationToInputBudget, getAssistantInstructions, getAssistantTools, toResponsesInput } from "./assistant-engine.js";
+import { assistantInstructions, calculateDailyTokenBudget, reserveDailyTokenBudget, estimateInputTokens, fitConversationToInputBudget, resetDailyTokenUsage, getAssistantInstructions, getAssistantTools, toResponsesInput } from "./assistant-engine.js";
 
 test("assistant instructions use real section line breaks", () => {
   assert.match(assistantInstructions, /IDENTITY\n/);
