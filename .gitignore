@@ -7,3 +7,10 @@ build
 .android
 .DS_Store
 *.log
+
+# Capacitor / Android build output
+apps/web/android/
+apps/web/ios/
+.gradle/
+*.apk
+*.aab
