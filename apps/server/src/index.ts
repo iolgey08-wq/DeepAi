@@ -360,6 +360,8 @@ function getTelegramQuota(key: string) {
     telegramQuotas.set(key, quota);
   }
   if (now - quota.minuteStartedAt >= 60_000) { quota.minuteStartedAt = now; quota.minute = 0; }
+  telegramQuotas.delete(key);
+  telegramQuotas.set(key, quota);
   if (telegramQuotas.size > 5_000) {
     const oldestInactive = [...telegramQuotas.entries()].find(([, candidate]) => candidate.active === 0);
     if (oldestInactive) telegramQuotas.delete(oldestInactive[0]);
