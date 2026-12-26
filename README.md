@@ -33,7 +33,7 @@ pnpm dev
 
 ## Telegram
 
-Поддерживается команда `/reset` для очистки контекста. Контекст Telegram хранится в памяти процесса и сбрасывается при перезапуске сервера; история веб-чата хранится локально в браузере.
+Поддерживаются команды `/help` и `/reset` для справки и очистки контекста. Контекст Telegram хранится в памяти процесса и сбрасывается при перезапуске сервера; история веб-чата хранится локально в браузере.
 
 Задайте `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` и публичный `APP_BASE_URL`, затем выполните:
 
@@ -48,3 +48,11 @@ Capacitor настроен. После завершения и проверки 
 ## Безопасность
 
 Не коммитьте `.env`, API keys и Telegram tokens. Публичный chat endpoint ограничен rate limit. Перед production-релизом необходимы авторизация, хранение истории диалогов и расширенные тесты.
+
+## Render
+
+В репозитории есть Blueprint `render.yaml`. Для создания сервиса откройте [Render Blueprint](https://dashboard.render.com/blueprint/new?repo=https://github.com/iolgey08-wq/DeepAi), подключите GitHub и задайте секреты `OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN` и публичный `APP_BASE_URL`. По умолчанию выбран бесплатный план Render; он может засыпать при простое.
+
+## CI
+
+GitHub Actions выполняет проверку типов и production-сборку. При необходимости проверку можно запустить вручную: GitHub → Actions → CI → Run workflow.
