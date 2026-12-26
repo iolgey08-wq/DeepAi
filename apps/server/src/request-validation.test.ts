@@ -44,6 +44,7 @@ test("chat payload accepts at most one video and at most sixty messages", () => 
   assert.equal(chatSchema.safeParse({ messages: [{ role: "user", content: "Analyze", video }] }).success, true);
   assert.equal(chatSchema.safeParse({ messages: [{ role: "user", content: "A", video }, { role: "user", content: "B", video }] }).success, false);
   assert.equal(chatSchema.safeParse({ messages: [] }).success, false);
+  assert.equal(chatSchema.safeParse({ messages: [{ role: "assistant", content: "Unexpected continuation" }] }).success, false);
   assert.equal(chatSchema.safeParse({ messages: Array.from({ length: 61 }, () => ({ role: "user", content: "x" })) }).success, false);
 });
 
