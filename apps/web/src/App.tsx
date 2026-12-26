@@ -10,7 +10,6 @@ type Conversation = { id: string; title: string; updatedAt: number; messages: Me
 type Project = { id: string; name: string; createdAt: number };
 type UsageStats = { dateUtc: string; requests: number; inputTokens: number; outputTokens: number; activeGenerations: number; limits: { perDay: number; inputTokens: number; outputTokens: number } };
 type AdminOverview = { model: string; reasoningEffort: string; service: { apiConfigured: boolean; databaseConfigured: boolean; telegramConfigured: boolean }; limits: Record<string, number>; adminSessionSeconds: number };
-type AdminUser = { id: string; email: string; status: "active" | "suspended"; createdAt: string };
 type ToolCapabilities = { webSearch: boolean; codeInterpreter: boolean };
 
 function isMessage(value: unknown): value is Message {
@@ -27,7 +26,7 @@ function isImportMessage(value: unknown): value is Message {
   if (candidate.files !== undefined && (!Array.isArray(candidate.files) || candidate.files.length > 2 || candidate.files.some((item) => {
     if (!item || typeof item !== "object") return true;
     const file = item as Record<string, unknown>;
-    return typeof file.filename !== "string" || file.filename.length > 120 || !/^[\p{L}\p{N} _().-]+\.(?:pdf|txt|md|csv|json)$/iu.test(file.filename) || typeof file.data !== "string" || file.data.length > 5_600_000 || !/^data:(?:application\/pdf|text\/(?:plain|markdown|csv)|application\/json);base64,/.test(file.data);
+    return typeof file.filename !== "string" || file.filename.length > 120 || !/^[\p{L}\p{N} _().-]+\.(?:pdf|txt)$/iu.test(file.filename) || typeof file.data !== "string" || file.data.length > 5_600_000 || !/^data:(?:application\/pdf|text\/(?:plain|markdown|csv)|application\/json);base64,/.test(file.data);
   }))) return false;
   return true;
 }
@@ -105,10 +104,12 @@ export default function App() {
   const [adminCode, setAdminCode] = useState("");
   const [adminError, setAdminError] = useState("");
   const [adminOverview, setAdminOverview] = useState<AdminOverview | null>(null);
-  const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
-  const [adminUsersError, setAdminUsersError] = useState("");
-  const [adminUsersLoading, setAdminUsersLoading] = useState(false);
   const [adminLoading, setAdminLoading] = useState(false);
+  const [imageDialogOpen, setImageDialogOpen] = useState(false);
+  const [imagePrompt, setImagePrompt] = useState("");
+  const [generatedImage, setGeneratedImage] = useState("");
+  const [imageBusy, setImageBusy] = useState(false);
+  const [imageError, setImageError] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -231,45 +232,9 @@ export default function App() {
         const response = await fetch("/api/admin/overview");
         if (response.ok) {
           setAdminOverview(await response.json() as AdminOverview);
-          const usersResponse = await fetch("/api/admin/users");
-          if (usersResponse.ok) {
-            const usersData = await usersResponse.json() as { users?: AdminUser[] };
-            setAdminUsers(usersData.users ?? []);
-          }
         }
       }).catch(() => undefined);
   }, []);
-
-  async function refreshAdminUsers() {
-    setAdminUsersLoading(true);
-    setAdminUsersError("");
-    try {
-      const response = await fetch("/api/admin/users");
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Не удалось загрузить пользователей");
-      setAdminUsers(Array.isArray(data.users) ? data.users as AdminUser[] : []);
-    } catch (error) {
-      setAdminUsersError(error instanceof Error ? error.message : "Ошибка загрузки пользователей");
-    } finally {
-      setAdminUsersLoading(false);
-    }
-  }
-
-  async function setAdminUserStatus(user: AdminUser) {
-    const status = user.status === "active" ? "suspended" : "active";
-    try {
-      const response = await fetch("/api/admin/users/" + encodeURIComponent(user.id), {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status })
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Не удалось изменить статус");
-      setAdminUsers((current) => current.map((item) => item.id === user.id ? { ...item, status } : item));
-    } catch (error) {
-      setAdminUsersError(error instanceof Error ? error.message : "Ошибка изменения статуса");
-    }
-  }
 
   async function unlockAdmin(event: FormEvent) {
     event.preventDefault();
@@ -287,7 +252,6 @@ export default function App() {
       if (!overviewResponse.ok) throw new Error("Не удалось загрузить данные панели");
       setAdminOverview(await overviewResponse.json() as AdminOverview);
       setAdminCode("");
-      await refreshAdminUsers();
     } catch (error) {
       setAdminError(error instanceof Error ? error.message : "Ошибка доступа");
     } finally {
@@ -298,8 +262,6 @@ export default function App() {
   async function lockAdmin() {
     await fetch("/api/admin/lock", { method: "POST" }).catch(() => undefined);
     setAdminOverview(null);
-    setAdminUsers([]);
-    setAdminUsersError("");
     setAdminDialogOpen(false);
   }
 
@@ -444,9 +406,9 @@ export default function App() {
     for (const file of selected) {
       const isImage = ["image/png", "image/jpeg", "image/webp"].includes(file.type);
       const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-      const isDocument = ["pdf", "txt", "md", "csv", "json"].includes(extension);
+      const isDocument = ["pdf", "txt"].includes(extension);
       if (!isImage && !isDocument) {
-        setAttachmentError("Поддерживаются изображения PNG/JPEG/WebP и документы PDF/TXT/MD/CSV/JSON.");
+        setAttachmentError("Поддерживаются изображения PNG/JPEG/WebP и документы только PDF/TXT.");
         continue;
       }
       if (file.size > 4 * 1024 * 1024) {
@@ -753,6 +715,26 @@ export default function App() {
     }
   }
 
+  async function generateImage(event: FormEvent) {
+    event.preventDefault();
+    const prompt = imagePrompt.trim();
+    if (!prompt || imageBusy) return;
+    setImageBusy(true);
+    setImageError("");
+    setGeneratedImage("");
+    try {
+      const response = await fetch("/api/images/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Не удалось создать изображение");
+      if (typeof data.image !== "string" || !data.image.startsWith("data:image/png;base64,")) throw new Error("Сервер вернул некорректное изображение");
+      setGeneratedImage(data.image);
+    } catch (error) {
+      setImageError(error instanceof Error ? error.message : "Ошибка генерации");
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     void send();
@@ -812,8 +794,18 @@ export default function App() {
           <div className="suggestions">{suggestions.map((item) => <button key={item} onClick={() => void send(item)}>{item}<span>↗</span></button>)}</div>
         </div> : <div className="messages">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div>{message.files?.map((file) => <div className="message-attachment" key={file.filename}><FileText size={14}/><span>{file.filename}</span></div>)}{message.images?.map((src, imageIndex) => <img className="message-image" key={imageIndex} src={src} alt="Прикреплённое изображение" />)}<div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>{message.content && <div className="message-actions">{message.role === "assistant" && <button type="button" onClick={() => void copyMessage(message.content)}><Copy size={13}/> Копировать</button>}{message.role === "user" && <button type="button" disabled={busy} onClick={() => editUserMessage(index)}><Pencil size={13}/> Изменить</button>}<button type="button" disabled={busy} onClick={() => branchFromMessage(index)}><GitBranch size={13}/> Создать ветку</button>{message.role === "assistant" && index === messages.length - 1 && !busy && <button type="button" onClick={() => void send("", true)}><RefreshCw size={13}/> Повторить</button>}</div>}</div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
       </div>
-      <footer className="composer-wrap">{(toolCapabilities.webSearch || toolCapabilities.codeInterpreter) && <div className="tool-toggles" aria-label="Инструменты для этого запроса">{toolCapabilities.webSearch && <button type="button" className={webSearchEnabled ? "active" : ""} aria-pressed={webSearchEnabled} onClick={() => setWebSearchEnabled((value) => !value)} disabled={busy}><Globe size={14}/> Поиск в интернете</button>}{toolCapabilities.codeInterpreter && <button type="button" className={codeInterpreterEnabled ? "active" : ""} aria-pressed={codeInterpreterEnabled} onClick={() => setCodeInterpreterEnabled((value) => !value)} disabled={busy}><Code2 size={14}/> Анализ кода</button>}</div>}{attachmentError && <div className="attachment-error">{attachmentError}</div>}{pendingFiles.length > 0 && <div className="attachment-tray">{pendingFiles.map((file, index) => <div className="attachment-chip" key={file.name + index}>{file.kind === "image" ? <span>Изображение</span> : <FileText size={13}/>}<span>{file.name}</span><button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Удалить вложение">×</button></div>)}</div>}<form className="composer" onSubmit={submit}><input ref={fileInputRef} className="file-input" type="file" multiple accept=".pdf,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/pdf,text/plain,text/csv,application/json" onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /><button className="attach-button" type="button" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файлы"><Paperclip size={18}/></button><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim() && pendingFiles.length === 0} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
+      <footer className="composer-wrap">{(toolCapabilities.webSearch || toolCapabilities.codeInterpreter) && <div className="tool-toggles" aria-label="Инструменты для этого запроса">{toolCapabilities.webSearch && <button type="button" className={webSearchEnabled ? "active" : ""} aria-pressed={webSearchEnabled} onClick={() => setWebSearchEnabled((value) => !value)} disabled={busy}><Globe size={14}/> Поиск в интернете</button>}{toolCapabilities.codeInterpreter && <button type="button" className={codeInterpreterEnabled ? "active" : ""} aria-pressed={codeInterpreterEnabled} onClick={() => setCodeInterpreterEnabled((value) => !value)} disabled={busy}><Code2 size={14}/> Анализ кода</button>}</div>}{attachmentError && <div className="attachment-error">{attachmentError}</div>}{pendingFiles.length > 0 && <div className="attachment-tray">{pendingFiles.map((file, index) => <div className="attachment-chip" key={file.name + index}>{file.kind === "image" ? <span>Изображение</span> : <FileText size={13}/>}<span>{file.name}</span><button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Удалить вложение">×</button></div>)}</div>}<form className="composer" onSubmit={submit}><input ref={fileInputRef} className="file-input" type="file" multiple accept=".pdf,.txt,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/pdf,text/plain" onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /><button className="attach-button" type="button" onClick={() => { setImageDialogOpen(true); setImageError(""); }} aria-label="Создать изображение" title="Создать изображение"><Sparkles size={17}/></button><button className="attach-button" type="button" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файлы"><Paperclip size={18}/></button><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim() && pendingFiles.length === 0} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
     </section>
+    {imageDialogOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !imageBusy) setImageDialogOpen(false); }}>
+      <section className="admin-dialog image-dialog" role="dialog" aria-modal="true" aria-labelledby="image-title">
+        <div className="admin-dialog-head"><div><div className="admin-kicker">DEEPAI IMAGE</div><h2 id="image-title">Генератор изображений</h2></div><button className="admin-close" type="button" onClick={() => setImageDialogOpen(false)} aria-label="Закрыть">×</button></div>
+        <form className="image-generator-form" onSubmit={(event) => void generateImage(event)}><label htmlFor="image-prompt">Опишите изображение</label><textarea id="image-prompt" value={imagePrompt} onChange={(event) => setImagePrompt(event.target.value)} maxLength={4000} rows={4} placeholder="Например: футуристический город ночью, кинематографичный свет…" required/><button type="submit" disabled={!imagePrompt.trim() || imageBusy}>{imageBusy ? "Создаём изображение…" : "Сгенерировать"}</button></form>
+        {imageError && <p className="image-error" role="alert">{imageError}</p>}
+        {imageBusy && <div className="image-loading">Создаём изображение…</div>}
+        {generatedImage && <div className="generated-image-result"><img src={generatedImage} alt="Созданное изображение"/><a href={generatedImage} download="deepai-image.png"><Download size={15}/> Сохранить PNG</a></div>}
+        <p className="image-footnote">Генерация требует настроенного API-ключа и доступной модели изображений.</p>
+      </section>
+    </div>}
     {settingsOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
       <section className="admin-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div className="admin-dialog-head"><div><div className="admin-kicker">ПЕРСОНАЛИЗАЦИЯ</div><h2 id="settings-title">Настройки DeepAi</h2></div><button className="admin-close" onClick={() => setSettingsOpen(false)} aria-label="Закрыть">×</button></div>
@@ -838,7 +830,6 @@ export default function App() {
             <div className="admin-stat"><span>Запросов в день</span><strong>{adminOverview.limits.requestsPerDay}</strong></div>
             <div className="admin-stat"><span>Глобальные генерации</span><strong>{adminOverview.limits.concurrentGlobal}</strong></div>
           </div>
-          <section className="admin-users"><div className="admin-users-head"><h3>Пользователи</h3><button type="button" onClick={() => void refreshAdminUsers()} disabled={adminUsersLoading}>{adminUsersLoading ? "Обновление…" : "Обновить"}</button></div>{adminUsersError && <p className="admin-users-error" role="alert">{adminUsersError}</p>}{adminUsers.length ? <div className="admin-users-list">{adminUsers.map((user) => <div className="admin-user-row" key={user.id}><div className="admin-user-info"><strong>{user.email}</strong><span>{user.status === "active" ? "Активен" : "Приостановлен"} · {new Date(user.createdAt).toLocaleDateString("ru-RU")}</span></div><button type="button" className={user.status === "active" ? "suspend" : "restore"} onClick={() => void setAdminUserStatus(user)}>{user.status === "active" ? "Приостановить" : "Восстановить"}</button></div>)}</div> : <p className="admin-note">{adminOverview.service.databaseConfigured ? "Пользователей пока нет." : "Подключите PostgreSQL для управления аккаунтами."}</p>}</section>
           <button className="admin-lock" onClick={() => void lockAdmin()}>Завершить сеанс администратора</button>
         </> : <form className="admin-unlock-form" onSubmit={(event) => void unlockAdmin(event)}>
           <p>Введите секретный код администратора. Проверка выполняется сервером; код не сохраняется в браузере.</p>
