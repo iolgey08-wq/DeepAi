@@ -40,15 +40,27 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+const assistantInstructions = [
+  "You are DeepAi, a capable, honest AI assistant.",
+  "Answer in the user's language unless they ask otherwise.",
+  "Be clear and useful. Do not claim to have performed actions you have not performed.",
+  "When uncertain, say so and distinguish verified facts from assumptions."
+].join("\\n");
+
+function toResponsesInput(messages: Array<{ role: "user" | "assistant"; content: string }>) {
+  return messages.map((message) => ({
+    role: message.role,
+    content: message.content
+  }));
+}
+
 async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string }>) {
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
   const response = await openai.responses.create({
     model,
     reasoning: { effort: "high" },
-    input: messages.map((message) => ({
-      role: message.role,
-      content: message.content
-    }))
+    instructions: assistantInstructions,
+    input: toResponsesInput(messages)
   });
   return response.output_text?.trim() || "Не удалось получить текстовый ответ. Попробуйте ещё раз.";
 }
@@ -63,6 +75,46 @@ app.post("/api/chat", async (req, res) => {
     console.error("Chat request failed:", error);
     const message = error instanceof Error ? error.message : "Unknown server error";
     res.status(503).json({ error: message.includes("OPENAI_API_KEY") ? message : "Сервис ИИ временно недоступен" });
+  }
+});
+
+app.post("/api/chat/stream", async (req, res) => {
+  const parsed = chatSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
+  if (!openai) return res.status(503).json({ error: "OPENAI_API_KEY is not configured on the server" });
+
+  res.status(200);
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders();
+
+  try {
+    const stream = await openai.responses.create({
+      model,
+      reasoning: { effort: "high" },
+      instructions: assistantInstructions,
+      input: toResponsesInput(parsed.data.messages),
+      stream: true
+    });
+    for await (const event of stream) {
+      if (res.destroyed) break;
+      if (event.type === "response.output_text.delta") {
+        res.write(`data: ${JSON.stringify({ delta: event.delta })}\\n\\n`);
+      } else if (event.type === "response.completed") {
+        res.write(`data: ${JSON.stringify({ done: true, model })}\\n\\n`);
+      } else if (event.type === "response.failed") {
+        res.write(`data: ${JSON.stringify({ error: "Модель не смогла завершить ответ" })}\\n\\n`);
+      }
+    }
+    if (!res.destroyed) res.end();
+  } catch (error) {
+    console.error("Streaming chat request failed:", error);
+    if (!res.destroyed) {
+      res.write(`data: ${JSON.stringify({ error: "Сервис ИИ временно недоступен" })}\\n\\n`);
+      res.end();
+    }
   }
 });
 
