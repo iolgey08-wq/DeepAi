@@ -35,6 +35,7 @@ const database = process.env.DATABASE_URL
   ? new Pool({
       connectionString: process.env.DATABASE_URL,
       max: 5,
+      connectionTimeoutMillis: 5000,
       ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined
     })
   : null;
@@ -72,6 +73,10 @@ async function loadTelegramHistory(key: string) {
 
 async function saveTelegramHistory(key: string, messages: Array<{ role: "user" | "assistant"; content: string }>) {
   telegramHistory.set(key, messages);
+  if (telegramHistory.size > 2000) {
+    const oldestKey = telegramHistory.keys().next().value;
+    if (oldestKey) telegramHistory.delete(oldestKey);
+  }
   if (database && await databaseReady) {
     try {
       await database.query(
