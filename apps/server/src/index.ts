@@ -25,6 +25,9 @@ const openaiTimeoutMs = positiveInt(process.env.OPENAI_TIMEOUT_MS, 180_000);
 const openaiMaxRetries = nonNegativeInt(process.env.OPENAI_MAX_RETRIES, 2);
 const openai = apiKey ? new OpenAI({ apiKey, timeout: openaiTimeoutMs, maxRetries: openaiMaxRetries }) : null;
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
+if (process.env.NODE_ENV === "production" && !accessPassword) {
+  throw new Error("APP_ACCESS_PASSWORD must be configured before starting DeepAi in production");
+}
 const sessionSecret = process.env.SESSION_SECRET || randomBytes(32).toString("hex");
 
 app.use(helmet({ contentSecurityPolicy: false }));
