@@ -160,6 +160,35 @@ const database = process.env.DATABASE_URL
     })
   : null;
 const webHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>>();
+const webHistorySizes = new Map<string, number>();
+const maxWebHistoryBytes = 50 * 1024 * 1024;
+let webHistoryBytes = 0;
+function cacheWebHistory(key: string, messages: ChatMessage[]) {
+  const size = Buffer.byteLength(JSON.stringify(messages), "utf8");
+  if (size > maxWebHistoryBytes) return false;
+  const previousSize = webHistorySizes.get(key) ?? 0;
+  if (previousSize) {
+    webHistory.delete(key);
+    webHistorySizes.delete(key);
+    webHistoryBytes -= previousSize;
+  }
+  while (webHistoryBytes + size > maxWebHistoryBytes) {
+    const oldestKey = webHistory.keys().next().value;
+    if (!oldestKey) break;
+    webHistoryBytes -= webHistorySizes.get(oldestKey) ?? 0;
+    webHistorySizes.delete(oldestKey);
+    webHistory.delete(oldestKey);
+  }
+  webHistory.set(key, messages);
+  webHistorySizes.set(key, size);
+  webHistoryBytes += size;
+  return true;
+}
+function deleteCachedWebHistory(key: string) {
+  webHistory.delete(key);
+  webHistoryBytes = Math.max(0, webHistoryBytes - (webHistorySizes.get(key) ?? 0));
+  webHistorySizes.delete(key);
+}
 function webOwnerKey(req: express.Request) {
   const token = getSessionToken(req);
   if (token) return createHash("sha256").update(token).digest("hex").slice(0, 24);
@@ -197,12 +226,6 @@ app.put("/api/conversations/:id", requireAccess, async (req, res) => {
   const parsed = z.object({ messages: conversationMessagesSchema }).safeParse(req.body);
   if (!id.success || !parsed.success) return res.status(400).json({ error: "Некорректный диалог" });
   const key = webConversationKey(req, id.data);
-  webHistory.set(key, parsed.data.messages);
-  while (webHistory.size > 1000) {
-    const oldest = webHistory.keys().next().value;
-    if (oldest) webHistory.delete(oldest);
-    else break;
-  }
   if (database && await databaseReady) {
     try {
       await database.query(
@@ -216,6 +239,8 @@ app.put("/api/conversations/:id", requireAccess, async (req, res) => {
       console.error("Could not persist web conversation:", error);
       return res.status(503).json({ error: "Не удалось сохранить диалог в базе данных" });
     }
+  } else if (!cacheWebHistory(key, parsed.data.messages)) {
+    return res.status(413).json({ error: "Диалог слишком велик для временного хранилища сервера" });
   }
   res.json({ ok: true, persistent: Boolean(database && await databaseReady) });
 });
@@ -223,7 +248,7 @@ app.delete("/api/conversations/:id", requireAccess, async (req, res) => {
   const id = conversationIdSchema.safeParse(req.params.id);
   if (!id.success) return res.status(400).json({ error: "Некорректный идентификатор диалога" });
   const key = webConversationKey(req, id.data);
-  webHistory.delete(key);
+  deleteCachedWebHistory(key);
   if (database && await databaseReady) {
     try {
       await database.query("DELETE FROM deepai_conversations WHERE channel = $1 AND conversation_id = $2", ["web", key]);
