@@ -151,8 +151,12 @@ function inputWithinLimit(messages: Array<{ role: "user" | "assistant"; content:
 const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string().max(20000),
-  images: z.array(z.string().max(5_600_000).refine((value) => /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 4 * 1024 * 1024)).max(4).optional()
-}).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length), "Message must contain text or an image").refine((message) => !message.images?.length || message.role === "user", "Images are only supported on user messages");
+  images: z.array(z.string().max(5_600_000).refine((value) => /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 4 * 1024 * 1024)).max(4).optional(),
+  files: z.array(z.object({
+    filename: z.string().min(1).max(120).regex(/^[A-Za-z0-9 _().-]+\.(?:pdf|txt|md|csv|json)$/i),
+    data: z.string().max(5_600_000).refine((value) => /^data:(?:application\/pdf|text\/plain|text\/markdown|text\/csv|application\/json);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && Math.floor((value.length - value.indexOf(",") - 1) * 3 / 4) <= 4 * 1024 * 1024)
+  })).max(2).optional()
+}).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length), "Message must contain text, an image, or a file").refine((message) => !(message.images?.length || message.files?.length) || message.role === "user", "Attachments are only supported on user messages");
 const chatSchema = z.object({
   messages: z.array(messageSchema).min(1).max(60)
 });
@@ -165,7 +169,7 @@ const database = process.env.DATABASE_URL
       ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined
     })
   : null;
-const webHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[] }>>();
+const webHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>>();
 function webOwnerKey(req: express.Request) {
   const token = getSessionToken(req);
   if (token) return createHash("sha256").update(token).digest("hex").slice(0, 24);
@@ -241,7 +245,7 @@ app.delete("/api/conversations/:id", requireAccess, async (req, res) => {
   res.json({ ok: true });
 });
 
-const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[] }>>();
+const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>>();
 type TelegramQuota = { day: string; daily: number; minuteStartedAt: number; minute: number; active: number };
 const telegramQuotas = new Map<string, TelegramQuota>();
 function getTelegramQuota(key: string) {
@@ -291,7 +295,7 @@ async function loadTelegramHistory(key: string) {
   return telegramHistory.get(key) ?? [];
 }
 
-async function saveTelegramHistory(key: string, messages: Array<{ role: "user" | "assistant"; content: string; images?: string[] }>) {
+async function saveTelegramHistory(key: string, messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>) {
   telegramHistory.set(key, messages);
   if (telegramHistory.size > 2000) {
     const oldestKey = telegramHistory.keys().next().value;
@@ -350,7 +354,7 @@ app.get("/api/health", async (_req, res) => {
   });
 });
 
-async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[] }>) {
+async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }> }>) {
   if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
   const response = await openai.responses.create({
