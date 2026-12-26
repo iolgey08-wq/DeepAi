@@ -15,7 +15,7 @@ import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fit
 import { BoundedCache } from "./bounded-cache.js";
 import { ConcurrencyGate } from "./concurrency-gate.js";
 import { createOwnerToken, createSessionToken, verifyOwnerToken, verifySessionToken } from "./session-security.js";
-import { createAdminSessionToken, verifyAdminSessionToken, verifyAdminUnlockCode } from "./account-security.js";
+import { createAccountSessionToken, createAdminSessionToken, hashPassword, isValidEmail, normalizeEmail, verifyAccountSessionToken, verifyAdminSessionToken, verifyAdminUnlockCode, verifyPassword } from "./account-security.js";
 import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
 const app = express();
@@ -34,6 +34,7 @@ const openaiTimeoutMs = positiveInt(process.env.OPENAI_TIMEOUT_MS, 180_000);
 const openaiMaxRetries = nonNegativeInt(process.env.OPENAI_MAX_RETRIES, 2);
 const openai = apiKey ? new OpenAI({ apiKey, timeout: openaiTimeoutMs, maxRetries: openaiMaxRetries }) : null;
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
+const accountAuthEnabled = Boolean(process.env.DATABASE_URL);
 const adminUnlockCode = process.env.ADMIN_UNLOCK_CODE;
 const configuredSessionSecret = process.env.SESSION_SECRET;
 if (accessPassword && accessPassword.length > 256) {
@@ -91,8 +92,16 @@ function getSessionToken(req: express.Request) {
   return match?.[1] ?? "";
 }
 
+function getAccountId(req: express.Request) {
+  const cookie = req.headers.cookie ?? "";
+  const token = cookie.match(/(?:^|;\s*)deepai_account=([^;]+)/)?.[1] ?? "";
+  return verifyAccountSessionToken(token, sessionSecret);
+}
+
 function isAuthenticated(req: express.Request) {
-  return !accessPassword || verifySessionToken(getSessionToken(req), sessionSigningSecret);
+  if (getAccountId(req)) return true;
+  if (accessPassword) return verifySessionToken(getSessionToken(req), sessionSigningSecret);
+  return !accountAuthEnabled;
 }
 
 function getOwnerId(req: express.Request) {
@@ -159,7 +168,7 @@ function requireAdmin(req: express.Request, res: express.Response, next: express
 
 
 app.get("/api/auth/status", (req, res) => {
-  res.json({ required: Boolean(accessPassword), authenticated: isAuthenticated(req) });
+  res.json({ required: Boolean(accessPassword || accountAuthEnabled), authenticated: isAuthenticated(req), mode: accountAuthEnabled ? "accounts" : "shared-password" });
 });
 
 app.post("/api/auth/login", express.json({ limit: "16kb" }), loginLimiter, (req, res) => {
