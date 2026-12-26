@@ -4,8 +4,8 @@ const token = process.env.TELEGRAM_BOT_TOKEN;
 const baseUrl = process.env.APP_BASE_URL?.replace(/\/$/, "");
 const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
 
-if (!token || !baseUrl) {
-  console.error("Set TELEGRAM_BOT_TOKEN and APP_BASE_URL before running this script.");
+if (!token || !baseUrl || !secret) {
+  console.error("Set TELEGRAM_BOT_TOKEN, APP_BASE_URL, and TELEGRAM_WEBHOOK_SECRET before running this script.");
   process.exit(1);
 }
 
@@ -14,7 +14,7 @@ const response = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, 
   headers: { "content-type": "application/json" },
   body: JSON.stringify({
     url: `${baseUrl}/api/telegram/webhook`,
-    secret_token: secret || undefined,
+    secret_token: secret,
     allowed_updates: ["message"]
   })
 });
