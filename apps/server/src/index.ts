@@ -406,6 +406,46 @@ app.get("/api/diagnostics/model", requireAccess, diagnosticsLimiter, async (_req
   }
 });
 
+const inferenceDiagnosticsLimiter = rateLimit({ windowMs: 5 * 60_000, limit: 1, standardHeaders: "draft-8", legacyHeaders: false });
+app.post("/api/diagnostics/inference", requireAccess, inferenceDiagnosticsLimiter, trackRequestUsage, limitConcurrentGenerations, async (req, res) => {
+  if (!openai) {
+    return res.status(503).json({ ready: false, inferenceTested: false, error: "OPENAI_API_KEY is not configured" });
+  }
+  const diagnosticMessages = [{ role: "user" as const, content: "Reply with exactly: OK" }];
+  const estimatedInput = estimateInputTokens(diagnosticMessages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  const usage = getUsage(req);
+  const reservation = reserveDailyTokenBudget(usage, {
+    estimatedInput,
+    dailyInputLimit: limits.dailyInputTokens,
+    dailyOutputLimit: limits.dailyOutputTokens,
+    requestOutputLimit: 16
+  });
+  if (!reservation) return res.status(429).json({ ready: false, inferenceTested: false, error: "Daily token budget is exhausted" });
+  try {
+    const response = await openai.responses.create({
+      model,
+      reasoning: { effort: "low" },
+      instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
+      input: diagnosticMessages,
+      tools: [],
+      max_output_tokens: reservation.outputTokens
+    });
+    trackModelUsage(req, response.usage?.input_tokens, response.usage?.output_tokens);
+    return res.json({
+      ready: response.status === "completed" && Boolean(response.output_text?.trim()),
+      inferenceTested: true,
+      model,
+      reply: response.output_text?.trim() ?? "",
+      usage: response.usage
+    });
+  } catch (error) {
+    console.error("Model inference diagnostic failed:", error);
+    return res.status(502).json({ ready: false, inferenceTested: false, error: "The model inference test failed. Check API key, project access, and model availability." });
+  } finally {
+    reservation.release();
+  }
+});
+
 app.get("/api/capabilities", requireAccess, (_req, res) => {
   res.json({
     model,
