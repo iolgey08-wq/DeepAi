@@ -208,3 +208,30 @@ button{color:inherit}
 
 .conversation-date-label{margin:13px 8px 5px;color:#777;font-size:10px;font-weight:650;letter-spacing:.25px}
 .message-actions button:disabled{opacity:.4;cursor:not-allowed}
+
+.settings-open{width:100%;display:flex;align-items:center;gap:8px;margin-top:12px;padding:9px 10px;border:1px solid #303030;border-radius:8px;background:#151515;color:#aaa;text-align:left;font-size:11px;cursor:pointer}
+.settings-open:hover{border-color:#555;color:#fff}
+.settings-dialog{max-height:min(86vh,760px);overflow:auto}
+.settings-section{padding:15px 0;border-top:1px solid #303030}
+.settings-section h3{margin:0 0 7px;color:#eee;font-size:13px}
+.settings-section p{margin:0 0 11px;color:#999;font-size:11px;line-height:1.6}
+.settings-choice{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.settings-choice button,.settings-action,.settings-danger{padding:10px 12px;border:1px solid #393939;border-radius:9px;background:#171717;color:#ccc;font:inherit;font-size:11px;cursor:pointer}
+.settings-choice button.selected{border-color:#aaa;background:#282828;color:#fff}
+.settings-action{width:100%;text-align:left}
+.settings-warning{margin-top:14px!important}
+.settings-danger{width:100%;border-color:#555;color:#eee;text-align:left}
+.settings-readonly{padding:10px 12px;border:1px solid #333;border-radius:8px;background:#151515;color:#bbb;font-size:11px}
+.theme-light{background:#f5f5f5;color:#171717}
+.theme-light .sidebar,.theme-light .topbar,.theme-light .composer-wrap{background:#fff;border-color:#ddd}
+.theme-light .workspace,.theme-light .conversation{background:#f5f5f5}
+.theme-light .brand,.theme-light .top-model,.theme-light .welcome-title,.theme-light .speaker{color:#171717}
+.theme-light .conversation-link,.theme-light .project-link,.theme-light .side-caption,.theme-light .connection{color:#666}
+.theme-light .history-search,.theme-light .composer,.theme-light .suggestions button,.theme-light .temporary-chat{background:#fff;border-color:#ddd;color:#333}
+.theme-light .composer textarea,.theme-light .history-search input{color:#171717}
+.theme-light .message.user .bubble,.theme-light .message.assistant .bubble{background:#fff;border-color:#e1e1e1;color:#222}
+.theme-light .message-text,.theme-light .message-actions button{color:#333}
+.theme-light .avatar{background:#e8e8e8;color:#333}
+.theme-light .usage-note,.theme-light .disclaimer{color:#777}
+.theme-light .new-chat{background:#171717;color:#fff}
+.theme-light .settings-open{background:#f6f6f6;border-color:#ddd;color:#444}
