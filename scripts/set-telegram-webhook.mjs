@@ -31,6 +31,7 @@ const commandsResponse = await fetch(`https://api.telegram.org/bot${token}/setMy
     commands: [
       { command: "start", description: "Начать диалог с DeepAi" },
       { command: "help", description: "Показать помощь" },
+      { command: "usage", description: "Показать расход и лимиты" },
       { command: "reset", description: "Очистить контекст диалога" }
     ]
   })
