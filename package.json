@@ -7,7 +7,10 @@
     "dev": "pnpm --parallel --filter @deepai/server --filter @deepai/web dev",
     "build": "pnpm --filter @deepai/server build && pnpm --filter @deepai/web build",
     "start": "pnpm --filter @deepai/server start",
-    "typecheck": "pnpm --recursive typecheck"
+    "typecheck": "pnpm --recursive typecheck",
+    "android:sync": "pnpm --filter @deepai/web build && pnpm --filter @deepai/web exec cap sync android"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }
