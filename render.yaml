@@ -19,6 +19,8 @@ services:
         sync: false
       - key: OPENAI_MODEL
         value: gpt-6.3-astra
+      - key: OPENAI_REASONING_EFFORT
+        value: high
       - key: DEEPAI_ENABLE_WEB_SEARCH
         value: "false"
       - key: DEEPAI_ENABLE_CODE_INTERPRETER
