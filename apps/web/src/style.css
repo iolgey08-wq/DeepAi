@@ -271,3 +271,10 @@ button{color:inherit}
 .tool-toggles button:disabled{opacity:.5;cursor:wait}
 .theme-light .tool-toggles button{background:#fff;border-color:#ddd;color:#666}
 .theme-light .tool-toggles button.active{background:#171717;border-color:#171717;color:#fff}
+
+.topbar-actions{display:flex;align-items:center;gap:14px}
+.export-chat{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid #383838;border-radius:8px;background:#141414;color:#aaa;font:inherit;font-size:10px;cursor:pointer}
+.export-chat:hover:not(:disabled){border-color:#777;color:#fff}
+.export-chat:disabled{opacity:.35;cursor:not-allowed}
+.theme-light .export-chat{background:#fff;border-color:#ddd;color:#555}
+@media(max-width:700px){.topbar-actions{gap:8px}.export-chat{padding:7px;font-size:0}.export-chat svg{width:15px;height:15px}}
