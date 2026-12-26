@@ -9,3 +9,9 @@
 .auth-card input{width:100%;border:1px solid #ffffff20;border-radius:12px;background:#090d17;color:#fff;padding:14px;font:inherit;outline:none}
 .auth-card input:focus{border-color:#9c7af4}.auth-card button{border:0;border-radius:12px;background:#8b6cf2;color:white;padding:13px;font:inherit;font-weight:700;cursor:pointer}.auth-card button:disabled{opacity:.5;cursor:not-allowed}
 .auth-error{color:#ff9eae;font-size:13px}.logout{border:1px solid #ffffff20;border-radius:9px;background:transparent;color:#aeb4c5;padding:7px 10px;font:inherit;font-size:12px;cursor:pointer}
+
+.conversation-list{display:flex;flex-direction:column;gap:4px;margin-top:18px;overflow-y:auto;min-height:0;flex:1}
+.conversation-link{width:100%;border:1px solid transparent;border-radius:9px;background:transparent;color:#929bad;text-align:left;padding:10px 11px;font:inherit;font-size:12px;line-height:1.4;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conversation-link:hover{background:#ffffff09;color:#e5e2f4}.conversation-link.active{background:#8b6cf21c;border-color:#8b6cf233;color:#ded4ff}
+.sidebar{min-height:0}.side-bottom{margin-top:auto}
+.send.stop{background:#b94f6a}
