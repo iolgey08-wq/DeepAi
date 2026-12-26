@@ -74,7 +74,7 @@ const limits = {
   inputTokens: positiveInt(process.env.MAX_INPUT_TOKENS, 32_000),
   outputTokens: positiveInt(process.env.MAX_OUTPUT_TOKENS, 8_000),
   concurrent: positiveInt(process.env.MAX_CONCURRENT_GENERATIONS, 3),
-  globalConcurrent: positiveInt(process.env.MAX_GLOBAL_CONCURRENT_GENERATIONS, 50),
+  globalConcurrent: positiveInt(process.env.MAX_GLOBAL_CONCURRENT_GENERATIONS, 5),
   telegramConcurrent: positiveInt(process.env.MAX_CONCURRENT_TELEGRAM_GENERATIONS, 20)
 };
 const chatRateLimiter = rateLimit({ windowMs: 60_000, limit: limits.perMinute, standardHeaders: "draft-8", legacyHeaders: false });
