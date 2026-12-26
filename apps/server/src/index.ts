@@ -451,7 +451,9 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
     model,
     reasoningEffort,
     streaming: true,
+    context: { maxEstimatedInputTokens: limits.inputTokens, automaticallyDropsOldestMessages: true },
     attachments: {
+      maxTotalDecodedBytesPerRequest: 32 * 1024 * 1024,
       images: { enabled: true, mimeTypes: ["image/png", "image/jpeg", "image/webp"], maxPerMessage: 4, maxBytesEach: 4 * 1024 * 1024 },
       files: { enabled: true, mimeTypes: ["application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"], extensions: ["pdf", "txt", "md", "csv", "json"], maxPerMessage: 2, maxBytesEach: 4 * 1024 * 1024 },
       audio: { enabled: true, mimeTypes: ["audio/mpeg", "audio/mp4", "audio/wav", "audio/webm", "audio/ogg", "audio/pcm"], maxPerMessage: 1, maxBytesEach: 16 * 1024 * 1024 },
