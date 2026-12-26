@@ -73,6 +73,7 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const historyLoaded = useRef(false);
+  const projectsLoaded = useRef(false);
   const historySaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -189,6 +190,26 @@ export default function App() {
 
   useEffect(() => { try { localStorage.setItem("deepai-pinned-conversations", JSON.stringify(pinnedConversationIds)); } catch { /* Optional preference */ } }, [pinnedConversationIds]);
   useEffect(() => { try { localStorage.setItem("deepai-projects", JSON.stringify(projects)); } catch { /* Optional preference */ } }, [projects]);
+  useEffect(() => {
+    if (authChecking || (authRequired && !authenticated) || projectsLoaded.current) return;
+    let cancelled = false;
+    fetch("/api/projects").then(async (response) => {
+      if (!response.ok) throw new Error("Не удалось загрузить проекты");
+      return response.json() as Promise<{ projects?: Project[] }>;
+    }).then((data) => {
+      if (cancelled) return;
+      if (data.projects?.length) setProjects(data.projects);
+      projectsLoaded.current = true;
+    }).catch(() => { projectsLoaded.current = true; });
+    return () => { cancelled = true; };
+  }, [authChecking, authRequired, authenticated]);
+  useEffect(() => {
+    if (!projectsLoaded.current || (authRequired && !authenticated)) return;
+    const timer = setTimeout(() => {
+      void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects }) }).catch(() => undefined);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [projects, authRequired, authenticated]);
   useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages, busy]);
   useEffect(() => {
     setConversations((current) => {
