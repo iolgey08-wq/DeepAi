@@ -246,6 +246,7 @@ function requireAccess(req: express.Request, res: express.Response, next: expres
 app.use(["/api/chat", "/api/chat/stream"], requireAccess);
 app.use("/api/conversations", requireAccess);
 app.use("/api/projects", requireAccess);
+app.use("/api/preferences", requireAccess);
 
 type UsageRecord = { day: string; requests: number; inputTokens: number; outputTokens: number; reservedInputTokens: number; reservedOutputTokens: number };
 const usageByIp = new Map<string, UsageRecord>();
@@ -387,6 +388,32 @@ function webOwnerKey(req: express.Request, res: express.Response) {
 function webConversationKey(req: express.Request, id: string, res: express.Response) {
   return `${webOwnerKey(req, res)}:${id}`;
 }
+const preferenceSchema = z.object({ theme: z.enum(["dark", "light"]) });
+app.get("/api/preferences", async (req, res) => {
+  if (!database || !await databaseReady) return res.json({ theme: "dark", persistent: false });
+  try {
+    const result = await database.query("SELECT theme FROM deepai_preferences WHERE owner_key = $1 LIMIT 1", [webOwnerKey(req, res)]);
+    return res.json({ theme: result.rows[0]?.theme === "light" ? "light" : "dark", persistent: true });
+  } catch (error) {
+    logRequestError("preferences.load", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось загрузить настройки" });
+  }
+});
+app.put("/api/preferences", conversationWriteLimiter, express.json({ limit: "8kb" }), async (req, res) => {
+  if (!database || !await databaseReady) return res.status(503).json({ error: "Для синхронизации настроек требуется PostgreSQL" });
+  const parsed = preferenceSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Некорректные настройки" });
+  try {
+    await database.query(
+      "INSERT INTO deepai_preferences (owner_key, theme) VALUES ($1, $2) ON CONFLICT (owner_key) DO UPDATE SET theme = EXCLUDED.theme, updated_at = NOW()",
+      [webOwnerKey(req, res), parsed.data.theme]
+    );
+    return res.json({ ok: true, persistent: true });
+  } catch (error) {
+    logRequestError("preferences.save", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось сохранить настройки" });
+  }
+});
 const conversationIdSchema = z.string().uuid();
 const projectSchema = z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(60), createdAt: z.number().int().positive() });
 app.get("/api/projects", async (req, res) => {
@@ -539,6 +566,7 @@ const databaseReady = database
       await database!.query("CREATE INDEX IF NOT EXISTS deepai_users_created_at_idx ON deepai_users (created_at DESC)");
       await database!.query("CREATE TABLE IF NOT EXISTS deepai_projects (owner_key TEXT NOT NULL, project_id UUID NOT NULL, name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (owner_key, project_id))");
       await database!.query("CREATE INDEX IF NOT EXISTS deepai_projects_owner_created_idx ON deepai_projects (owner_key, created_at DESC)");
+      await database!.query("CREATE TABLE IF NOT EXISTS deepai_preferences (owner_key TEXT PRIMARY KEY, theme TEXT NOT NULL DEFAULT 'dark' CHECK (theme IN ('dark', 'light')), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
       return true;
     }).catch((error) => {
       logRequestError("database.initialize", error, "system");
