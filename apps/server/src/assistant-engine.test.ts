@@ -74,10 +74,10 @@ test("large images receive a larger visual-token allowance", () => {
 });
 
 test("web search and code interpreter tools are opt-in", () => {
-  assert.deepEqual(getAssistantTools(false, false), []);
-  assert.deepEqual(getAssistantTools(true, false), [{ type: "web_search" }]);
-  assert.deepEqual(getAssistantTools(false, true), [{ type: "code_interpreter", container: { type: "auto" } }]);
-  assert.deepEqual(getAssistantTools(true, true), [
+  assert.deepEqual(getAssistantTools(false, false, false), []);
+  assert.deepEqual(getAssistantTools(true, false, false), [{ type: "web_search" }]);
+  assert.deepEqual(getAssistantTools(false, true, false), [{ type: "code_interpreter", container: { type: "auto" } }]);
+  assert.deepEqual(getAssistantTools(true, true, false), [
     { type: "web_search" },
     { type: "code_interpreter", container: { type: "auto" } }
   ]);
@@ -106,4 +106,23 @@ test("raw PCM audio carries its sample rate", () => {
     audio_url: "data:audio/pcm;base64,AAAA",
     format: { type: "audio/pcm", sample_rate: 16000 }
   });
+});
+
+test("video references are included only after a file upload ID is supplied", () => {
+  const message = {
+    role: "user" as const,
+    content: "Summarize this clip",
+    video: { filename: "clip.mp4", data: "data:video/mp4;base64,AAAA" }
+  };
+  assert.deepEqual(toResponsesInput([message])[0].content, [
+    { type: "input_text", text: "Summarize this clip" }
+  ]);
+  assert.deepEqual(toResponsesInput([message], ["file_video123"])[0].content, [
+    { type: "input_text", text: "Summarize this clip" },
+    { type: "input_video_reference", execution: "server", file_id: "file_video123" }
+  ]);
+});
+
+test("video understanding tool is opt-in", () => {
+  assert.deepEqual(getAssistantTools(false, false, true), [{ type: "video_read", execution: "server" }]);
 });
