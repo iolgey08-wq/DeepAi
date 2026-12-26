@@ -11,7 +11,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { reserveDailyTokenBudget, estimateInputTokens, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
+import { reserveDailyTokenBudget, estimateInputTokens, fitConversationToInputBudget, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
 import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
 const app = express();
@@ -461,9 +461,11 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
-  if (!inputWithinLimit(parsed.data.messages)) return res.status(413).json({ error: `Слишком большой контекст. Максимум около ${limits.inputTokens.toLocaleString("ru-RU")} входных токенов.` });
+  const fittedContext = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
+  const requestMessages = fittedContext.messages;
   const usage = getUsage(req);
-  const estimatedInput = estimateInputTokens(parsed.data.messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  const estimatedInput = estimateInputTokens(requestMessages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   const reservation = reserveDailyTokenBudget(usage, {
     estimatedInput,
     dailyInputLimit: limits.dailyInputTokens,
@@ -472,9 +474,9 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   });
   if (!reservation) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
   try {
-    const result = await generateReply(parsed.data.messages, reservation.outputTokens);
+    const result = await generateReply(requestMessages, reservation.outputTokens);
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens);
-    res.json({ reply: result.text, model });
+    res.json({ reply: result.text, model, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
     console.error("Chat request failed:", error);
     const message = error instanceof Error ? error.message : "Unknown server error";
@@ -488,9 +490,11 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
-  if (!inputWithinLimit(parsed.data.messages)) return res.status(413).json({ error: `Слишком большой контекст. Максимум около ${limits.inputTokens.toLocaleString("ru-RU")} входных токенов.` });
+  const fittedContext = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
+  const requestMessages = fittedContext.messages;
   const usage = getUsage(req);
-  const estimatedInput = estimateInputTokens(parsed.data.messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  const estimatedInput = estimateInputTokens(requestMessages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!openai) return res.status(503).json({ error: "OPENAI_API_KEY is not configured on the server" });
   const reservation = reserveDailyTokenBudget(usage, {
     estimatedInput,
@@ -503,7 +507,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   res.on("close", () => abortController.abort());
   let prepared: Awaited<ReturnType<typeof prepareResponsesInput>>;
   try {
-    prepared = await prepareResponsesInput(parsed.data.messages, abortController.signal);
+    prepared = await prepareResponsesInput(requestMessages, abortController.signal);
   } catch (error) {
     reservation.release();
     console.error("Could not prepare chat attachments:", error);
@@ -591,8 +595,17 @@ if (telegramToken) {
     try {
       const history = await loadTelegramHistory(historyKey);
       history.push({ role: "user", content: text });
-      const requestMessages = history.slice(-20);
+      const recentMessages = history.slice(-20);
+      const fittedContext = fitConversationToInputBudget(recentMessages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+      if (!fittedContext) {
+        await ctx.reply("Последнее сообщение превышает лимит контекста. Отправь более короткий запрос.");
+        return;
+      }
+      const requestMessages = fittedContext.messages;
       const estimatedInput = estimateInputTokens(requestMessages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+      if (fittedContext.droppedMessages > 0) {
+        await ctx.reply("Для продолжения я сократил старую часть истории диалога, сохранив последние сообщения.");
+      }
       const reservation = reserveDailyTokenBudget(quota, {
         estimatedInput,
         dailyInputLimit: limits.dailyInputTokens,
