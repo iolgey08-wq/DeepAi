@@ -230,6 +230,7 @@ function toResponsesInput(messages: Array<{ role: "user" | "assistant"; content:
 }
 
 async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string }>) {
+  if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
   const response = await openai.responses.create({
     model,
