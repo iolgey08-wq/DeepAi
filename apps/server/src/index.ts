@@ -26,7 +26,7 @@ const sessionSecret = process.env.SESSION_SECRET || randomBytes(32).toString("he
 
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
-app.use(express.json({ limit: "64mb" }));
+app.use(express.json({ limit: "48mb" }));
 const positiveInt = (value: string | undefined, fallback: number) => {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
