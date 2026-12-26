@@ -160,10 +160,10 @@ function trackRequestUsage(req: express.Request, res: express.Response, next: ex
   record.requests += 1;
   next();
 }
-function trackModelUsage(req: express.Request, inputTokens?: number, outputTokens?: number) {
+function trackModelUsage(req: express.Request, inputTokens?: number, outputTokens?: number, fallbackInputTokens = 0, fallbackOutputTokens = 0) {
   const record = getUsage(req);
-  if (typeof inputTokens === "number" && Number.isFinite(inputTokens)) record.inputTokens += inputTokens;
-  if (typeof outputTokens === "number" && Number.isFinite(outputTokens)) record.outputTokens += outputTokens;
+  record.inputTokens += typeof inputTokens === "number" && Number.isFinite(inputTokens) ? inputTokens : fallbackInputTokens;
+  record.outputTokens += typeof outputTokens === "number" && Number.isFinite(outputTokens) ? outputTokens : fallbackOutputTokens;
 }
 
 const webConcurrency = new ConcurrencyGate(limits.concurrent, limits.globalConcurrent);
@@ -490,7 +490,7 @@ app.post("/api/diagnostics/inference", requireAccess, inferenceDiagnosticsLimite
       tools: [],
       max_output_tokens: reservation.outputTokens
     });
-    trackModelUsage(req, response.usage?.input_tokens, response.usage?.output_tokens);
+    trackModelUsage(req, response.usage?.input_tokens, response.usage?.output_tokens, estimatedInput, reservation.outputTokens);
     return res.json({
       ready: response.status === "completed" && Boolean(response.output_text?.trim()),
       inferenceTested: true,
@@ -607,7 +607,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   });
   try {
     const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal);
-    trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens);
+    trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens, estimatedInput, reservation.outputTokens);
     res.json({ reply: result.text, model, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
     logRequestError("chat.request", error, res.locals.requestId);
@@ -671,7 +671,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
       if (event.type === "response.output_text.delta") {
         res.write(`data: ${JSON.stringify({ delta: event.delta })}\n\n`);
       } else if (event.type === "response.completed") {
-        trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens);
+        trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens, estimatedInput, reservation.outputTokens);
         res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`);
       } else if (event.type === "response.incomplete") {
         trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens);
@@ -761,7 +761,7 @@ if (telegramToken) {
       try {
         const result = await generateReply(requestMessages, reservation.outputTokens);
         quota.inputTokens += result.usage?.input_tokens ?? estimatedInput;
-        quota.outputTokens += result.usage?.output_tokens ?? 0;
+        quota.outputTokens += result.usage?.output_tokens ?? reservation.outputTokens;
         const reply = result.text;
         history.push({ role: "assistant", content: reply });
         await saveTelegramHistory(historyKey, history.slice(-20));
