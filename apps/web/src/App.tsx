@@ -110,9 +110,9 @@ export default function App() {
       if (buffer.trim()) processLine(buffer.trimEnd());
       if (!answer) setMessages([...next, { role: "assistant", content: "Модель вернула пустой ответ. Попробуйте ещё раз." }]);
     } catch (error) {
-      if (!(error instanceof DOMException && error.name === "AbortError")) {
+      if (!(error instanceof Error && error.name === "AbortError")) {
         const reason = error instanceof Error ? error.message : "Неизвестная ошибка";
-        setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: `Не получилось получить ответ: ${reason}` } : message));
+        setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content ? `${message.content}\n\n_Ошибка: ${reason}_` : `Не получилось получить ответ: ${reason}` } : message));
       }
     } finally {
       if (activeRequest.current === controller) activeRequest.current = null;
