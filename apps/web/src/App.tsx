@@ -111,7 +111,7 @@ export default function App() {
     fetch("/api/conversations")
       .then(async (response) => {
         if (!response.ok) throw new Error("Не удалось загрузить историю");
-        return response.json() as Promise<{ conversations?: Array<{ id: string; messages: Message[]; updatedAt: number }> }>;
+        return response.json() as Promise<{ conversations?: Array<{ id: string; title?: string; projectId?: string | null; messages: Message[]; updatedAt: number }> }>;
       })
       .then((data) => {
         if (cancelled) return;
@@ -121,10 +121,10 @@ export default function App() {
             const local = conversations.find((conversation) => conversation.id === item.id);
             return {
               id: item.id,
-              title: local?.title || item.messages.find((message) => message.role === "user")?.content.slice(0, 38) || "Новый чат",
+              title: item.title || local?.title || item.messages.find((message) => message.role === "user")?.content.slice(0, 38) || "Новый чат",
               updatedAt: Number(item.updatedAt) || local?.updatedAt || Date.now(),
               messages: item.messages,
-              ...(local?.projectId ? { projectId: local.projectId } : {})
+              ...(item.projectId ? { projectId: item.projectId } : local?.projectId ? { projectId: local.projectId } : {})
             };
           }).sort((a, b) => b.updatedAt - a.updatedAt);
           setConversations(mapped);
@@ -239,7 +239,7 @@ export default function App() {
       void fetch(`/api/conversations/${encodeURIComponent(active.id)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: active.messages })
+        body: JSON.stringify({ title: active.title, projectId: active.projectId ?? null, messages: active.messages })
       }).catch(() => { /* Local history remains available when server sync is offline. */ });
     }, 900);
     return () => {
