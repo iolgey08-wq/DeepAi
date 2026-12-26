@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fitConversationToInputBudget, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
+import { BoundedCache } from "./bounded-cache.js";
 import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
 const app = express();
@@ -260,7 +261,7 @@ app.delete("/api/conversations/:id", requireAccess, async (req, res) => {
   res.json({ ok: true });
 });
 
-const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>>();
+const telegramHistory = new BoundedCache<Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>>(2000, 16 * 1024 * 1024);
 type TelegramQuota = { day: string; daily: number; minuteStartedAt: number; minute: number; active: number; inputTokens: number; outputTokens: number; reservedInputTokens: number; reservedOutputTokens: number };
 const telegramQuotas = new Map<string, TelegramQuota>();
 function getTelegramQuota(key: string) {
@@ -315,10 +316,6 @@ async function loadTelegramHistory(key: string) {
 
 async function saveTelegramHistory(key: string, messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>) {
   telegramHistory.set(key, messages);
-  if (telegramHistory.size > 2000) {
-    const oldestKey = telegramHistory.keys().next().value;
-    if (oldestKey) telegramHistory.delete(oldestKey);
-  }
   if (database && await databaseReady) {
     try {
       await database.query(
@@ -732,6 +729,37 @@ if (existsSync(webDist)) {
   app.get("/{*splat}", (_req, res) => res.sendFile(resolve(webDist, "index.html")));
 }
 
-app.listen(port, "0.0.0.0", () => {
+const server = app.listen(port, "0.0.0.0", () => {
   console.log(`DeepAi server listening on port ${port}; model=${model}`);
 });
+
+let shutdownStarted = false;
+async function shutdown(signal: string) {
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  console.log(`DeepAi received ${signal}; starting graceful shutdown`);
+  const forceExit = setTimeout(() => {
+    console.error("Graceful shutdown timed out; forcing process exit");
+    process.exit(1);
+  }, 10_000);
+  forceExit.unref();
+  server.close(async (error) => {
+    try {
+      if (database) await database.end();
+      clearTimeout(forceExit);
+      if (error) {
+        console.error("HTTP server shutdown failed:", error);
+        process.exit(1);
+      }
+      console.log("DeepAi shutdown completed");
+      process.exit(0);
+    } catch (shutdownError) {
+      console.error("DeepAi resource cleanup failed:", shutdownError);
+      process.exit(1);
+    }
+  });
+  server.closeIdleConnections();
+}
+
+process.once("SIGTERM", () => void shutdown("SIGTERM"));
+process.once("SIGINT", () => void shutdown("SIGINT"));
