@@ -51,7 +51,7 @@ app.get("/api/auth/status", (req, res) => {
 
 app.post("/api/auth/login", loginLimiter, (req, res) => {
   if (!accessPassword) return res.json({ ok: true, required: false });
-  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  const password = typeof req.body?.password === "string" && req.body.password.length <= 256 ? req.body.password : "";
   const provided = Buffer.from(password);
   const expected = Buffer.from(accessPassword);
   const valid = provided.length === expected.length && timingSafeEqual(provided, expected);
