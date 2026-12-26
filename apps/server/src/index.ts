@@ -797,6 +797,21 @@ if (existsSync(webDist)) {
   app.get("/{*splat}", (_req, res) => res.sendFile(resolve(webDist, "index.html")));
 }
 
+app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) return next(error);
+  const reportedStatus = typeof error === "object" && error !== null && "status" in error
+    ? Number((error as { status?: unknown }).status)
+    : 500;
+  const status = reportedStatus === 400 || reportedStatus === 413 ? reportedStatus : 500;
+  logRequestError("http.unhandled", error, res.locals.requestId);
+  return res.status(status).json({
+    requestId: res.locals.requestId,
+    error: status === 413 ? "Размер тела запроса превышает допустимый лимит"
+      : status === 400 ? "Некорректное тело запроса"
+        : "Внутренняя ошибка сервера"
+  });
+});
+
 const server = app.listen(port, "0.0.0.0", () => {
   console.log(`DeepAi server listening on port ${port}; model=${model}`);
 });
