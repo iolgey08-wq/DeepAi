@@ -226,7 +226,10 @@ app.post("/api/auth/register", express.json({ limit: "16kb" }), loginLimiter, as
 
 app.post("/api/auth/logout", (_req, res) => {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  res.setHeader("Set-Cookie", `deepai_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
+  res.setHeader("Set-Cookie", [
+    "deepai_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + secure,
+    "deepai_account=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + secure
+  ]);
   res.json({ ok: true });
 });
 
@@ -372,6 +375,8 @@ function deleteCachedWebHistory(key: string) {
   webHistorySizes.delete(key);
 }
 function webOwnerKey(req: express.Request, res: express.Response) {
+  const accountId = getAccountId(req);
+  if (accountId) return createHash("sha256").update("account:" + accountId).digest("hex").slice(0, 24);
   const ownerId = res.locals.ownerId ?? getOwnerId(req);
   if (ownerId) return createHash("sha256").update(ownerId).digest("hex").slice(0, 24);
   return createHash("sha256").update(currentUsageKey(req)).digest("hex").slice(0, 24);
