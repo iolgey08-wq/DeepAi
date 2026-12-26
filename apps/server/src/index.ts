@@ -44,7 +44,6 @@ const sessionSecret = configuredSessionSecret || randomBytes(32).toString("hex")
 
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
-app.use(express.json({ limit: "48mb" }));
 function positiveInt(value: string | undefined, fallback: number) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
@@ -118,7 +117,7 @@ app.get("/api/auth/status", (req, res) => {
   res.json({ required: Boolean(accessPassword), authenticated: isAuthenticated(req) });
 });
 
-app.post("/api/auth/login", loginLimiter, (req, res) => {
+app.post("/api/auth/login", express.json({ limit: "16kb" }), loginLimiter, (req, res) => {
   if (!accessPassword) return res.json({ ok: true, required: false });
   const password = typeof req.body?.password === "string" && req.body.password.length <= 256 ? req.body.password : "";
   const provided = Buffer.from(password);
@@ -148,6 +147,7 @@ function requireAccess(req: express.Request, res: express.Response, next: expres
 }
 
 app.use(["/api/chat", "/api/chat/stream"], requireAccess);
+app.use("/api/conversations", requireAccess);
 
 type UsageRecord = { day: string; requests: number; inputTokens: number; outputTokens: number; reservedInputTokens: number; reservedOutputTokens: number };
 const usageByIp = new Map<string, UsageRecord>();
@@ -265,7 +265,7 @@ function webConversationKey(req: express.Request, id: string, res: express.Respo
   return `${webOwnerKey(req, res)}:${id}`;
 }
 const conversationIdSchema = z.string().uuid();
-app.get("/api/conversations", requireAccess, async (req, res) => {
+app.get("/api/conversations", async (req, res) => {
   const prefix = `${webOwnerKey(req, res)}:`;
   if (database && await databaseReady) {
     try {
@@ -288,7 +288,7 @@ app.get("/api/conversations", requireAccess, async (req, res) => {
     .map(([key, messages]) => ({ id: key.slice(prefix.length), messages }));
   res.json({ conversations });
 });
-app.put("/api/conversations/:id", requireAccess, async (req, res) => {
+app.put("/api/conversations/:id", express.json({ limit: "48mb" }), async (req, res) => {
   const id = conversationIdSchema.safeParse(req.params.id);
   const parsed = z.object({ messages: conversationMessagesSchema }).safeParse(req.body);
   if (!id.success || !parsed.success) return res.status(400).json({ error: "Некорректный диалог" });
@@ -320,7 +320,7 @@ app.put("/api/conversations/:id", requireAccess, async (req, res) => {
   }
   res.json({ ok: true, persistent: Boolean(database && await databaseReady) });
 });
-app.delete("/api/conversations/:id", requireAccess, async (req, res) => {
+app.delete("/api/conversations/:id", async (req, res) => {
   const id = conversationIdSchema.safeParse(req.params.id);
   if (!id.success) return res.status(400).json({ error: "Некорректный идентификатор диалога" });
   const key = webConversationKey(req, id.data, res);
@@ -626,7 +626,7 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
   }
 }
 
-app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, async (req, res) => {
+app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
@@ -659,7 +659,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   }
 });
 
-app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, async (req, res) => {
+app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
@@ -822,10 +822,15 @@ if (telegramToken) {
     }
   });
 
-  app.post("/api/telegram/webhook", async (req, res) => {
-    if (!webhookSecret || req.header("x-telegram-bot-api-secret-token") !== webhookSecret) {
-      return res.sendStatus(401);
-    }
+  app.post("/api/telegram/webhook",
+    (req, res, next) => {
+      if (!webhookSecret || req.header("x-telegram-bot-api-secret-token") !== webhookSecret) {
+        return res.sendStatus(401);
+      }
+      next();
+    },
+    express.json({ limit: "1mb" }),
+    async (req, res) => {
     try {
       await bot.handleUpdate(req.body);
       res.sendStatus(200);
