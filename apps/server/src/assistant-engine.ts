@@ -130,7 +130,7 @@ export function calculateDailyTokenBudget(input: {
   const remainingOutputTokens = Math.max(0, input.dailyOutputLimit - input.outputUsed - (input.outputReserved ?? 0));
   const outputTokens = Math.min(input.requestOutputLimit, remainingOutputTokens);
   return {
-    allowed: input.estimatedInput <= remainingInputTokens && outputTokens > 0,
+    allowed: input.estimatedInput <= remainingInputTokens && outputTokens >= Math.min(16, input.requestOutputLimit),
     outputTokens,
     remainingInputTokens,
     remainingOutputTokens
