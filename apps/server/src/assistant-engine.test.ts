@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assistantInstructions, estimateInputTokens, getAssistantInstructions, toResponsesInput } from "./assistant-engine.js";
+import { assistantInstructions, estimateInputTokens, getAssistantInstructions, getAssistantTools, toResponsesInput } from "./assistant-engine.js";
 
 test("assistant instructions use real section line breaks", () => {
   assert.match(assistantInstructions, /IDENTITY\n/);
@@ -71,4 +71,9 @@ test("large images receive a larger visual-token allowance", () => {
   const small = estimateInputTokens([{ role: "user", content: "describe", images: ["data:image/png;base64,AAAA"] }]);
   const large = estimateInputTokens([{ role: "user", content: "describe", images: ["data:image/png;base64," + "A".repeat(2_000_000)] }]);
   assert.ok(large > small);
+});
+
+test("web search tool is opt-in and uses the Responses API tool name", () => {
+  assert.deepEqual(getAssistantTools(false), []);
+  assert.deepEqual(getAssistantTools(true), [{ type: "web_search" }]);
 });
