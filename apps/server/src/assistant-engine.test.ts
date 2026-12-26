@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assistantInstructions, calculateDailyTokenBudget, estimateInputTokens, getAssistantInstructions, getAssistantTools, toResponsesInput } from "./assistant-engine.js";
+import { assistantInstructions, calculateDailyTokenBudget, reserveDailyTokenBudget, estimateInputTokens, getAssistantInstructions, getAssistantTools, toResponsesInput } from "./assistant-engine.js";
 
 test("assistant instructions use real section line breaks", () => {
   assert.match(assistantInstructions, /IDENTITY\n/);
@@ -154,3 +154,22 @@ test("daily token budgets reserve requested input and output tokens", () => {
   }).allowed, false);
 });
 
+
+test("concurrent daily token reservations prevent overlapping requests from overspending", () => {
+  const state = { inputTokens: 0, outputTokens: 0, reservedInputTokens: 0, reservedOutputTokens: 0 };
+  const limits = { estimatedInput: 200, dailyInputLimit: 1000, dailyOutputLimit: 500, requestOutputLimit: 300 };
+  const first = reserveDailyTokenBudget(state, limits);
+  const second = reserveDailyTokenBudget(state, limits);
+  const third = reserveDailyTokenBudget(state, limits);
+  assert.ok(first);
+  assert.ok(second);
+  assert.equal(first.outputTokens, 300);
+  assert.equal(second.outputTokens, 200);
+  assert.equal(third, null);
+  first.release();
+  first.release();
+  assert.equal(state.reservedInputTokens, 200);
+  assert.equal(state.reservedOutputTokens, 200);
+  second.release();
+  assert.deepEqual(state, { inputTokens: 0, outputTokens: 0, reservedInputTokens: 0, reservedOutputTokens: 0 });
+});
