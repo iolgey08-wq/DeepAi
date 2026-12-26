@@ -10,10 +10,11 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fitConversationToInputBudget, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
 import { BoundedCache } from "./bounded-cache.js";
 import { ConcurrencyGate } from "./concurrency-gate.js";
+import { createOwnerToken, createSessionToken, verifyOwnerToken, verifySessionToken } from "./session-security.js";
 import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
 const app = express();
@@ -86,33 +87,18 @@ function getSessionToken(req: express.Request) {
 }
 
 function isAuthenticated(req: express.Request) {
-  if (!accessPassword) return true;
-  const token = getSessionToken(req);
-  const [expiresAt, signature] = token.split(".");
-  if (!expiresAt || !signature || !/^\\d+$/.test(expiresAt) || Number(expiresAt) < Date.now()) return false;
-  const expected = createHmac("sha256", sessionSecret).update(expiresAt).digest("base64url");
-  const actualBuffer = Buffer.from(signature);
-  const expectedBuffer = Buffer.from(expected);
-  return actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer);
+  return !accessPassword || verifySessionToken(getSessionToken(req), sessionSecret);
 }
 
 function getOwnerId(req: express.Request) {
   const cookie = req.headers.cookie ?? "";
   const match = cookie.match(/(?:^|;\\s*)deepai_owner=([^;]+)/);
-  const [ownerId, expiresAt, signature] = (match?.[1] ?? "").split(".");
-  if (!/^[a-f0-9]{32}$/.test(ownerId ?? "") || !expiresAt || !signature || !/^\\d+$/.test(expiresAt) || Number(expiresAt) < Date.now()) return null;
-  const expected = createHmac("sha256", sessionSecret).update(`owner:${ownerId}:${expiresAt}`).digest("base64url");
-  const actualBuffer = Buffer.from(signature);
-  const expectedBuffer = Buffer.from(expected);
-  return actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer) ? ownerId : null;
+  return verifyOwnerToken(match?.[1] ?? "", sessionSecret);
 }
 
 function createOwnerCookie() {
-  const ownerId = randomBytes(16).toString("hex");
-  const expiresAt = String(Date.now() + 365 * 24 * 60 * 60_000);
-  const signature = createHmac("sha256", sessionSecret).update(`owner:${ownerId}:${expiresAt}`).digest("base64url");
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `deepai_owner=${ownerId}.${expiresAt}.${signature}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${secure}`;
+  return `deepai_owner=${createOwnerToken(sessionSecret)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${secure}`;
 }
 
 function ensureOwnerCookie(req: express.Request, res: express.Response) {
@@ -132,10 +118,8 @@ app.post("/api/auth/login", loginLimiter, (req, res) => {
   const expected = Buffer.from(accessPassword);
   const valid = provided.length === expected.length && timingSafeEqual(provided, expected);
   if (!valid) return res.status(401).json({ error: "Неверный пароль" });
-  const expiresAt = String(Date.now() + 7 * 24 * 60 * 60_000);
-  const signature = createHmac("sha256", sessionSecret).update(expiresAt).digest("base64url");
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  const sessionCookie = `deepai_session=${expiresAt}.${signature}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`;
+  const sessionCookie = `deepai_session=${createSessionToken(sessionSecret)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`;
   const cookies = [sessionCookie];
   if (!getOwnerId(req)) cookies.push(createOwnerCookie());
   res.setHeader("Set-Cookie", cookies);
