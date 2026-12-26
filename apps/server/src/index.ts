@@ -152,7 +152,7 @@ const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string().max(20000),
   images: z.array(z.string().max(5_600_000).regex(/^data:image\\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/).refine((value) => { const encoded = value.slice(value.indexOf(",") + 1); return Math.floor(encoded.length * 3 / 4) <= 4 * 1024 * 1024; })).max(4).optional()
-}).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length), "Message must contain text or an image");
+}).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length), "Message must contain text or an image").refine((message) => !message.images?.length || message.role === "user", "Images are only supported on user messages");
 const chatSchema = z.object({
   messages: z.array(messageSchema).min(1).max(60)
 });
