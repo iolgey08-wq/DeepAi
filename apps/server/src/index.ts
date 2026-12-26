@@ -17,7 +17,7 @@ const apiKey = process.env.OPENAI_API_KEY;
 const openai = apiKey ? new OpenAI({ apiKey }) : null;
 
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors({ origin: process.env.CORS_ORIGIN?.split(",") ?? true }));
+app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
 app.use(express.json({ limit: "1mb" }));
 app.use("/api/chat", rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: "draft-8", legacyHeaders: false }));
 
@@ -43,6 +43,7 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
   const response = await openai.responses.create({
     model,
+    reasoning: { effort: "high" },
     input: messages.map((message) => ({
       role: message.role,
       content: message.content
@@ -68,16 +69,28 @@ const telegramToken = process.env.TELEGRAM_BOT_TOKEN;
 const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
 if (telegramToken) {
   const bot = new Bot(telegramToken);
+  const telegramHistory = new Map<number, Array<{ role: "user" | "assistant"; content: string }>>();
   bot.on("message:text", async (ctx) => {
     const text = ctx.message.text.trim();
+    if (text.startsWith("/reset")) {
+      telegramHistory.delete(ctx.chat.id);
+      await ctx.reply("История диалога очищена. Начнём заново!");
+      return;
+    }
     if (!text || text.startsWith("/start")) {
       await ctx.reply("Привет! Я DeepAi на базе GPT-6.3 Astra. Напиши свой вопрос.");
       return;
     }
     await ctx.replyWithChatAction("typing");
     try {
-      const reply = await generateReply([{ role: "user", content: text }]);
-      await ctx.reply(reply);
+      const history = telegramHistory.get(ctx.chat.id) ?? [];
+      history.push({ role: "user", content: text });
+      const reply = await generateReply(history.slice(-20));
+      history.push({ role: "assistant", content: reply });
+      telegramHistory.set(ctx.chat.id, history.slice(-20));
+      for (let offset = 0; offset < reply.length; offset += 4000) {
+        await ctx.reply(reply.slice(offset, offset + 4000));
+      }
     } catch (error) {
       console.error("Telegram request failed:", error);
       await ctx.reply("Сейчас не удалось получить ответ. Попробуй немного позже.");
