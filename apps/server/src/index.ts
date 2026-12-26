@@ -15,7 +15,7 @@ import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fit
 import { BoundedCache } from "./bounded-cache.js";
 import { ConcurrencyGate } from "./concurrency-gate.js";
 import { createOwnerToken, createSessionToken, verifyOwnerToken, verifySessionToken } from "./session-security.js";
-import { loadModelRegistry } from "./model-registry.js";
+import { loadModelRegistry, resolveRequestedModel } from "./model-registry.js";
 import { createAccountSessionToken, createAdminSessionToken, hashPassword, isValidEmail, normalizeEmail, verifyAccountSessionToken, getAccountSessionVersion, verifyAdminSessionToken, verifyAdminUnlockCode, verifyPassword } from "./account-security.js";
 import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
@@ -904,13 +904,13 @@ async function prepareResponsesInput(messages: AssistantRequestMessage[], signal
   }
 }
 
-async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>, maxOutputTokens = limits.outputTokens, signal?: AbortSignal) {
+async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>, maxOutputTokens = limits.outputTokens, signal?: AbortSignal, selectedModel = model) {
   if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
   const prepared = await prepareResponsesInput(messages, signal);
   try {
     const response = await openai.responses.create({
-      model,
+      model: selectedModel,
       reasoning: { effort: reasoningEffort },
       instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
       input: prepared.input,
@@ -934,6 +934,9 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
 app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
+  let selectedModel: string;
+  try { selectedModel = resolveRequestedModel(modelRegistry, parsed.data.model).id; }
+  catch { return res.status(400).json({ error: "Выбранная модель не включена в конфигурацию сервера" }); }
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
   const fittedContext = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
@@ -952,9 +955,9 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     if (!res.writableEnded) abortController.abort();
   });
   try {
-    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal);
+    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal, selectedModel);
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens, estimatedInput, reservation.outputTokens);
-    res.json({ reply: result.text, model, incomplete: result.incomplete, incompleteReason: result.incompleteReason, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
+    res.json({ reply: result.text, model: selectedModel, incomplete: result.incomplete, incompleteReason: result.incompleteReason, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
     logRequestError("chat.request", error, res.locals.requestId);
     const message = error instanceof Error ? error.message : "Unknown server error";
@@ -1008,7 +1011,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
 
   try {
     const stream = await openai.responses.create({
-      model,
+      model: selectedModel,
       reasoning: { effort: reasoningEffort },
       instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
       input: prepared.input,
@@ -1022,7 +1025,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
         res.write(`data: ${JSON.stringify({ delta: event.delta })}\n\n`);
       } else if (event.type === "response.completed") {
         trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens, estimatedInput, reservation.outputTokens);
-        res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`);
+        res.write(`data: ${JSON.stringify({ done: true, model: selectedModel })}\n\n`);
       } else if (event.type === "response.incomplete") {
         trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens, estimatedInput, reservation.outputTokens);
         res.write(`data: ${JSON.stringify({ error: event.response.incomplete_details?.reason === "max_output_tokens" ? "Ответ достиг лимита выходных токенов. Увеличьте MAX_OUTPUT_TOKENS или сократите запрос." : "Модель завершила ответ не полностью." })}\n\n`);
