@@ -21,7 +21,9 @@ const port = Number(process.env.PORT ?? 3000);
 const model = process.env.OPENAI_MODEL || "gpt-6.3-astra";
 const reasoningEffort = z.enum(["low", "medium", "high", "xhigh", "max"]).catch("high").parse(process.env.OPENAI_REASONING_EFFORT);
 const apiKey = process.env.OPENAI_API_KEY;
-const openai = apiKey ? new OpenAI({ apiKey }) : null;
+const openaiTimeoutMs = positiveInt(process.env.OPENAI_TIMEOUT_MS, 180_000);
+const openaiMaxRetries = positiveInt(process.env.OPENAI_MAX_RETRIES, 2);
+const openai = apiKey ? new OpenAI({ apiKey, timeout: openaiTimeoutMs, maxRetries: openaiMaxRetries }) : null;
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
 const sessionSecret = process.env.SESSION_SECRET || randomBytes(32).toString("hex");
 
@@ -366,6 +368,7 @@ app.get("/api/health", async (_req, res) => {
     model,
     limits: { ...limits, window: "1 minute / UTC day", scope: "per IP; in-memory concurrency counter" },
     openaiConfigured: Boolean(openai),
+    openaiRequest: { timeoutMs: openaiTimeoutMs, maxRetries: openaiMaxRetries },
     telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
     persistentStorage: await databaseReady
   });
@@ -464,7 +467,8 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
       codeInterpreter: process.env.DEEPAI_ENABLE_CODE_INTERPRETER === "true",
       videoUnderstanding: process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING === "true"
     },
-    limits
+    limits,
+    provider: { timeoutMs: openaiTimeoutMs, maxRetries: openaiMaxRetries }
   });
 });
 
