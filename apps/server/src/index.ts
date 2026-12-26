@@ -166,9 +166,13 @@ async function accountIsActive(req: express.Request) {
   const accountId = getAccountId(req);
   if (!accountId) return true;
   if (!database || !await databaseReady) return false;
+  const cookie = req.headers.cookie ?? "";
+  const token = cookie.match(/(?:^|;\\s*)deepai_account=([^;]+)/)?.[1] ?? "";
+  const tokenVersion = getAccountSessionVersion(token, sessionSecret);
+  if (tokenVersion === null) return false;
   try {
-    const result = await database.query("SELECT 1 FROM deepai_users WHERE id = $1 AND status = 'active' LIMIT 1", [accountId]);
-    return result.rowCount === 1;
+    const result = await database.query("SELECT session_version FROM deepai_users WHERE id = $1 AND status = 'active' LIMIT 1", [accountId]);
+    return result.rows[0] !== undefined && Number(result.rows[0].session_version) === tokenVersion;
   } catch {
     return false;
   }
@@ -192,12 +196,12 @@ app.post("/api/auth/login", express.json({ limit: "16kb" }), loginLimiter, async
   if (accountAuthEnabled && database && await databaseReady && email && password) {
     if (!isValidEmail(email)) return res.status(400).json({ error: "Проверьте адрес электронной почты" });
     try {
-      const result = await database.query("SELECT id, password_hash FROM deepai_users WHERE email = $1 AND status = 'active' LIMIT 1", [email]);
-      const user = result.rows[0] as { id?: string; password_hash?: string } | undefined;
+      const result = await database.query("SELECT id, password_hash, session_version FROM deepai_users WHERE email = $1 AND status = 'active' LIMIT 1", [email]);
+      const user = result.rows[0] as { id?: string; password_hash?: string; session_version?: number } | undefined;
       if (!user?.id || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
         return res.status(401).json({ error: "Неверная почта или пароль" });
       }
-      const accountCookie = "deepai_account=" + createAccountSessionToken(user.id, sessionSecret) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
+      const accountCookie = "deepai_account=" + createAccountSessionToken(user.id, sessionSecret, Date.now(), Number(user.session_version) || 0) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
       res.setHeader("Set-Cookie", accountCookie);
       return res.json({ ok: true, account: true });
     } catch (error) {
@@ -225,11 +229,11 @@ app.post("/api/auth/register", express.json({ limit: "16kb" }), loginLimiter, as
   if (password.length < 10 || password.length > 256) return res.status(400).json({ error: "Пароль должен содержать от 10 до 256 символов" });
   try {
     const passwordHash = await hashPassword(password);
-    const result = await database.query("INSERT INTO deepai_users (email, password_hash) VALUES ($1, $2) ON CONFLICT (email) DO NOTHING RETURNING id", [email, passwordHash]);
-    const user = result.rows[0] as { id?: string } | undefined;
+    const result = await database.query("INSERT INTO deepai_users (email, password_hash) VALUES ($1, $2) ON CONFLICT (email) DO NOTHING RETURNING id, session_version", [email, passwordHash]);
+    const user = result.rows[0] as { id?: string; session_version?: number } | undefined;
     if (!user?.id) return res.status(409).json({ error: "Аккаунт с такой почтой уже существует" });
     const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-    const accountCookie = "deepai_account=" + createAccountSessionToken(user.id, sessionSecret) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
+    const accountCookie = "deepai_account=" + createAccountSessionToken(user.id, sessionSecret, Date.now(), Number(user.session_version) || 0) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
     res.setHeader("Set-Cookie", accountCookie);
     res.status(201).json({ ok: true, account: true });
   } catch (error) {
@@ -269,15 +273,17 @@ app.post("/api/auth/change-password", express.json({ limit: "16kb" }), loginLimi
   const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
   if (newPassword.length < 10 || newPassword.length > 256) return res.status(400).json({ error: "Новый пароль должен содержать от 10 до 256 символов" });
   try {
-    const result = await database.query("SELECT password_hash FROM deepai_users WHERE id = $1 AND status = 'active' LIMIT 1", [accountId]);
-    const user = result.rows[0] as { password_hash?: string } | undefined;
+    const result = await database.query("SELECT password_hash, session_version FROM deepai_users WHERE id = $1 AND status = 'active' LIMIT 1", [accountId]);
+    const user = result.rows[0] as { password_hash?: string; session_version?: number } | undefined;
     if (!user?.password_hash || !(await verifyPassword(currentPassword, user.password_hash))) {
       return res.status(401).json({ error: "Текущий пароль указан неверно" });
     }
     const passwordHash = await hashPassword(newPassword);
-    await database.query("UPDATE deepai_users SET password_hash = $1, updated_at = NOW() WHERE id = $2", [passwordHash, accountId]);
+    const updated = await database.query("UPDATE deepai_users SET password_hash = $1, session_version = session_version + 1, updated_at = NOW() WHERE id = $2 RETURNING session_version", [passwordHash, accountId]);
+    const nextVersion = Number(updated.rows[0]?.session_version);
+    if (!Number.isSafeInteger(nextVersion)) throw new Error("Unable to rotate account sessions");
     const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-    const accountCookie = "deepai_account=" + createAccountSessionToken(accountId, sessionSecret) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
+    const accountCookie = "deepai_account=" + createAccountSessionToken(accountId, sessionSecret, Date.now(), nextVersion) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
     res.setHeader("Set-Cookie", accountCookie);
     return res.json({ ok: true, message: "Пароль изменён" });
   } catch (error) {
@@ -648,7 +654,8 @@ const databaseReady = database
       await database!.query("ALTER TABLE deepai_conversations ADD COLUMN IF NOT EXISTS title TEXT");
       await database!.query("ALTER TABLE deepai_conversations ADD COLUMN IF NOT EXISTS project_id UUID");
       await database!.query("CREATE INDEX IF NOT EXISTS deepai_conversations_updated_at_idx ON deepai_conversations (updated_at)");
-      await database!.query("CREATE TABLE IF NOT EXISTS deepai_users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+      await database!.query("CREATE TABLE IF NOT EXISTS deepai_users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, session_version INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+      await database!.query("ALTER TABLE deepai_users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0");
       await database!.query("CREATE INDEX IF NOT EXISTS deepai_users_created_at_idx ON deepai_users (created_at DESC)");
       await database!.query("CREATE TABLE IF NOT EXISTS deepai_projects (owner_key TEXT NOT NULL, project_id UUID NOT NULL, name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (owner_key, project_id))");
       await database!.query("CREATE INDEX IF NOT EXISTS deepai_projects_owner_created_idx ON deepai_projects (owner_key, created_at DESC)");
