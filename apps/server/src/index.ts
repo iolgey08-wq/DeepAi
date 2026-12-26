@@ -386,7 +386,7 @@ if (telegramToken) {
     }
     const quota = getTelegramQuota(historyKey);
     if (quota.minute >= limits.perMinute || quota.daily >= limits.perDay) {
-      await ctx.reply(quota.daily >= limits.perDay ? "Достигнут дневной лимит 500 запросов. Попробуйте завтра." : "Слишком много запросов. Подождите минуту.");
+      await ctx.reply(quota.daily >= limits.perDay ? `Достигнут дневной лимит ${limits.perDay} запросов. Попробуйте завтра.` : `Достигнут лимит ${limits.perMinute} запросов в минуту. Подождите немного.`);
       return;
     }
     if (quota.active >= limits.concurrent) {
