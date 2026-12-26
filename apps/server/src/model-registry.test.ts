@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { loadModelRegistry } from "./model-registry.js";
+import { loadModelRegistry, resolveRequestedModel } from "./model-registry.js";
 
 test("uses the legacy configured model when no registry is supplied", () => {
   const result = loadModelRegistry(undefined, "provider/model-a");
