@@ -11,6 +11,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { assistantInstructions, estimateInputTokens, toResponsesInput, getAssistantInstructions } from "./assistant-engine.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -144,15 +145,9 @@ function limitConcurrentGenerations(req: express.Request, res: express.Response,
 }
 app.use(["/api/chat", "/api/chat/stream"], limitConcurrentGenerations);
 
-function estimateInputTokens(messages: Array<{ role: "user" | "assistant"; content: string }>) {
-  // Conservative UTF-8 byte estimate; avoids accepting oversized Cyrillic prompts.
-  return Math.ceil(Buffer.byteLength(JSON.stringify(messages), "utf8") / 3)
-    + Math.ceil(Buffer.byteLength(assistantInstructions, "utf8") / 3);
-}
 function inputWithinLimit(messages: Array<{ role: "user" | "assistant"; content: string }>) {
   return estimateInputTokens(messages) <= limits.inputTokens;
 }
-
 
 const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
@@ -279,27 +274,13 @@ app.get("/api/health", async (_req, res) => {
   });
 });
 
-const assistantInstructions = [
-  "You are DeepAi, a capable, honest AI assistant.",
-  "Answer in the user's language unless they ask otherwise.",
-  "Be clear and useful. Do not claim to have performed actions you have not performed.",
-  "When uncertain, say so and distinguish verified facts from assumptions."
-].join("\n");
-
-function toResponsesInput(messages: Array<{ role: "user" | "assistant"; content: string }>) {
-  return messages.map((message) => ({
-    role: message.role,
-    content: message.content
-  }));
-}
-
 async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string }>) {
   if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
   if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
   const response = await openai.responses.create({
     model,
     reasoning: { effort: "high" },
-    instructions: assistantInstructions,
+    instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
     input: toResponsesInput(messages),
     max_output_tokens: limits.outputTokens
   });
