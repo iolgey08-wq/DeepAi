@@ -151,3 +151,6 @@ button{color:inherit}
 .admin-note{margin:15px 0}
 .admin-lock{width:100%;border-color:#444;background:#202020;color:#eee}
 @media(max-width:480px){.admin-dialog{padding:17px}.admin-grid{grid-template-columns:1fr 1fr}.admin-stat{padding:10px}.admin-stat strong{font-size:11px}}
+
+.auth-toggle{padding:7px 10px!important;border:0!important;background:transparent!important;color:#aaa!important;font-size:12px!important;font-weight:500!important}
+.auth-toggle:hover{color:#fff!important}
