@@ -85,3 +85,20 @@ export function verifyAdminSessionToken(token: string, secret: string, now = Dat
   const actual = Buffer.from(signature, "base64url");
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
+
+export function createAccountSessionToken(userId: string, secret: string, now = Date.now()) {
+  const expiresAt = String(now + 7 * 24 * 60 * 60_000);
+  const payload = `account:${userId}:${expiresAt}`;
+  const signature = createHmac("sha256", secret).update(payload).digest("base64url");
+  return `${userId}.${expiresAt}.${signature}`;
+}
+
+export function verifyAccountSessionToken(token: string, secret: string, now = Date.now()) {
+  const [userId, expiresAt, signature, extra] = token.split(".");
+  if (!userId || !expiresAt || !signature || extra !== undefined || !/^[0-9a-f-]{36}$/i.test(userId) || !/^\\d+$/.test(expiresAt)) return null;
+  const expiry = Number(expiresAt);
+  if (!Number.isSafeInteger(expiry) || expiry < now || expiry > now + 7 * 24 * 60 * 60_000 + 5_000) return null;
+  const expected = createHmac("sha256", secret).update(`account:${userId}:${expiresAt}`).digest();
+  const actual = Buffer.from(signature, "base64url");
+  return actual.length === expected.length && timingSafeEqual(actual, expected) ? userId : null;
+}
