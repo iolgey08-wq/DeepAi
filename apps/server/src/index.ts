@@ -89,11 +89,34 @@ function isAuthenticated(req: express.Request) {
   if (!accessPassword) return true;
   const token = getSessionToken(req);
   const [expiresAt, signature] = token.split(".");
-  if (!expiresAt || !signature || !/^\d+$/.test(expiresAt) || Number(expiresAt) < Date.now()) return false;
+  if (!expiresAt || !signature || !/^\\d+$/.test(expiresAt) || Number(expiresAt) < Date.now()) return false;
   const expected = createHmac("sha256", sessionSecret).update(expiresAt).digest("base64url");
   const actualBuffer = Buffer.from(signature);
   const expectedBuffer = Buffer.from(expected);
   return actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer);
+}
+
+function getOwnerId(req: express.Request) {
+  const cookie = req.headers.cookie ?? "";
+  const match = cookie.match(/(?:^|;\\s*)deepai_owner=([^;]+)/);
+  const [ownerId, expiresAt, signature] = (match?.[1] ?? "").split(".");
+  if (!/^[a-f0-9]{32}$/.test(ownerId ?? "") || !expiresAt || !signature || !/^\\d+$/.test(expiresAt) || Number(expiresAt) < Date.now()) return null;
+  const expected = createHmac("sha256", sessionSecret).update(`owner:${ownerId}:${expiresAt}`).digest("base64url");
+  const actualBuffer = Buffer.from(signature);
+  const expectedBuffer = Buffer.from(expected);
+  return actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer) ? ownerId : null;
+}
+
+function createOwnerCookie() {
+  const ownerId = randomBytes(16).toString("hex");
+  const expiresAt = String(Date.now() + 365 * 24 * 60 * 60_000);
+  const signature = createHmac("sha256", sessionSecret).update(`owner:${ownerId}:${expiresAt}`).digest("base64url");
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `deepai_owner=${ownerId}.${expiresAt}.${signature}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${secure}`;
+}
+
+function ensureOwnerCookie(req: express.Request, res: express.Response) {
+  if (!getOwnerId(req)) res.append("Set-Cookie", createOwnerCookie());
 }
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false });
@@ -112,7 +135,10 @@ app.post("/api/auth/login", loginLimiter, (req, res) => {
   const expiresAt = String(Date.now() + 7 * 24 * 60 * 60_000);
   const signature = createHmac("sha256", sessionSecret).update(expiresAt).digest("base64url");
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  res.setHeader("Set-Cookie", `deepai_session=${expiresAt}.${signature}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`);
+  const sessionCookie = `deepai_session=${expiresAt}.${signature}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`;
+  const cookies = [sessionCookie];
+  if (!getOwnerId(req)) cookies.push(createOwnerCookie());
+  res.setHeader("Set-Cookie", cookies);
   res.json({ ok: true });
 });
 
@@ -123,7 +149,10 @@ app.post("/api/auth/logout", (_req, res) => {
 });
 
 function requireAccess(req: express.Request, res: express.Response, next: express.NextFunction) {
-  if (isAuthenticated(req)) return next();
+  if (isAuthenticated(req)) {
+    ensureOwnerCookie(req, res);
+    return next();
+  }
   return res.status(401).json({ error: "Для продолжения войдите в DeepAi" });
 }
 
@@ -237,8 +266,8 @@ function deleteCachedWebHistory(key: string) {
   webHistorySizes.delete(key);
 }
 function webOwnerKey(req: express.Request) {
-  const token = getSessionToken(req);
-  if (token) return createHash("sha256").update(token).digest("hex").slice(0, 24);
+  const ownerId = getOwnerId(req);
+  if (ownerId) return createHash("sha256").update(ownerId).digest("hex").slice(0, 24);
   return createHash("sha256").update(currentUsageKey(req)).digest("hex").slice(0, 24);
 }
 function webConversationKey(req: express.Request, id: string) {
