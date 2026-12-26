@@ -369,38 +369,6 @@ app.get("/api/admin/overview", requireAdmin, (_req, res) => {
   });
 });
 
-app.get("/api/admin/users", requireAdmin, async (_req, res) => {
-  if (!database || !await databaseReady) return res.status(503).json({ error: "Для управления пользователями требуется PostgreSQL" });
-  try {
-    const result = await database.query("SELECT id, email, status, created_at FROM deepai_users ORDER BY created_at DESC LIMIT 100");
-    return res.json({ users: result.rows.map((row) => ({
-      id: String(row.id),
-      email: String(row.email),
-      status: row.status === "suspended" ? "suspended" : "active",
-      createdAt: new Date(row.created_at).toISOString()
-    })) });
-  } catch (error) {
-    logRequestError("admin.users", error, res.locals.requestId);
-    return res.status(503).json({ error: "Не удалось загрузить пользователей" });
-  }
-});
-
-app.patch("/api/admin/users/:id", requireAdmin, express.json({ limit: "8kb" }), async (req, res) => {
-  const id = z.string().uuid().safeParse(req.params.id);
-  const status = z.enum(["active", "suspended"]).safeParse(req.body?.status);
-  if (!id.success || !status.success) return res.status(400).json({ error: "Некорректный пользователь или статус" });
-  if (id.data === getAccountId(req)) return res.status(400).json({ error: "Нельзя приостановить собственный аккаунт" });
-  if (!database || !await databaseReady) return res.status(503).json({ error: "База данных недоступна" });
-  try {
-    const result = await database.query("UPDATE deepai_users SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id, email, status", [status.data, id.data]);
-    if (!result.rows[0]) return res.status(404).json({ error: "Пользователь не найден" });
-    return res.json({ user: { id: String(result.rows[0].id), email: String(result.rows[0].email), status: result.rows[0].status } });
-  } catch (error) {
-    logRequestError("admin.users.update", error, res.locals.requestId);
-    return res.status(503).json({ error: "Не удалось изменить пользователя" });
-  }
-});
-
 function limitConcurrentGenerations(req: express.Request, res: express.Response, next: express.NextFunction) {
   const key = req.ip || req.socket.remoteAddress || "unknown";
   const reservation = webConcurrency.acquire(key);
@@ -839,6 +807,23 @@ app.post("/api/diagnostics/inference", requireAccess, inferenceDiagnosticsLimite
   }
 });
 
+
+const imageGenerationLimiter = rateLimit({ windowMs: 5 * 60_000, limit: 3, standardHeaders: "draft-8", legacyHeaders: false });
+app.post("/api/images/generate", requireAccess, imageGenerationLimiter, express.json({ limit: "32kb" }), async (req, res) => {
+  const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
+  if (!prompt || prompt.length > 4000) return res.status(400).json({ error: "Опишите изображение (от 1 до 4000 символов)." });
+  if (!openai) return res.status(503).json({ error: "OPENAI_API_KEY не настроен на сервере." });
+  try {
+    const result = await openai.images.generate({ model: "gpt-image-1", prompt, size: "1024x1024" });
+    const encoded = result.data?.[0]?.b64_json;
+    if (!encoded) return res.status(502).json({ error: "Сервис генерации не вернул изображение." });
+    return res.json({ image: "data:image/png;base64," + encoded });
+  } catch (error) {
+    logRequestError("images.generate", error, res.locals.requestId);
+    return res.status(502).json({ error: "Не удалось создать изображение. Проверьте доступ API к модели генерации и попробуйте ещё раз." });
+  }
+});
+
 app.get("/api/capabilities", requireAccess, (_req, res) => {
   res.json({
     model,
@@ -849,7 +834,7 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
     attachments: {
       maxTotalDecodedBytesPerRequest: 32 * 1024 * 1024,
       images: { enabled: true, mimeTypes: ["image/png", "image/jpeg", "image/webp"], maxPerMessage: 4, maxBytesEach: 4 * 1024 * 1024 },
-      files: { enabled: true, mimeTypes: ["application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"], extensions: ["pdf", "txt", "md", "csv", "json"], maxPerMessage: 2, maxBytesEach: 4 * 1024 * 1024 },
+      files: { enabled: true, mimeTypes: ["application/pdf", "text/plain"], extensions: ["pdf", "txt"], maxPerMessage: 2, maxBytesEach: 4 * 1024 * 1024 },
       audio: { enabled: true, mimeTypes: ["audio/mpeg", "audio/mp4", "audio/wav", "audio/webm", "audio/ogg", "audio/pcm"], maxPerMessage: 1, maxBytesEach: 16 * 1024 * 1024 },
       video: { enabled: process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING === "true", mimeTypes: ["video/mp4"], maxPerRequest: 1, maxBytesEach: 12 * 1024 * 1024 }
     },
