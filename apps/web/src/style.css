@@ -167,3 +167,17 @@ button{color:inherit}
 .message-attachment span{overflow-wrap:anywhere}
 .message-image{display:block;max-width:min(100%,480px);max-height:360px;margin:8px 0 12px;border:1px solid #333;border-radius:11px;object-fit:contain;background:#0b0b0b}
 @media(max-width:700px){.attach-button{width:32px;height:32px;flex-basis:32px}.composer{gap:7px;padding-left:10px}.message-image{max-height:280px}}
+
+.history-search{height:37px;display:flex;align-items:center;gap:8px;margin:12px 1px 0;padding:0 10px;border:1px solid #2c2c2c;border-radius:9px;background:#141414;color:#777}
+.history-search:focus-within{border-color:#666;color:#ddd}
+.history-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:#eee;font-size:11px}
+.history-search input::placeholder{color:#777}
+.conversation-row{display:flex;align-items:center;gap:2px;min-width:0}
+.conversation-row .conversation-link{flex:1;min-width:0}
+.conversation-action{width:26px;height:29px;flex:0 0 26px;display:grid;place-items:center;border:1px solid transparent;border-radius:7px;background:transparent;color:#666;opacity:0;cursor:pointer}
+.conversation-row:hover .conversation-action,.conversation-action.pinned{opacity:1}
+.conversation-action:hover{border-color:#444;background:#202020;color:#eee}
+.conversation-action.pinned{color:#fff}
+.conversation-action.delete:hover{color:#fff;border-color:#666}
+.history-empty{padding:14px 9px;color:#777;font-size:11px}
+@media(max-width:700px){.conversation-action{opacity:1}}
