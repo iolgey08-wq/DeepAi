@@ -52,7 +52,7 @@ export async function verifyPassword(password: string, encoded: string) {
 }
 
 export function verifyAdminUnlockCode(provided: string, configured: string | undefined) {
-  if (!configured || configured.length < 16 || configured.length > 256) return false;
+  if (!configured || configured.length < 12 || configured.length > 256) return false;
   if (typeof provided !== "string" || provided.length > 256) return false;
   const actual = Buffer.from(provided);
   const expected = Buffer.from(configured);
