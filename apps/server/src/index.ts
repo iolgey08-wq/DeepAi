@@ -24,7 +24,19 @@ const sessionSecret = process.env.SESSION_SECRET || randomBytes(32).toString("he
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
 app.use(express.json({ limit: "1mb" }));
-app.use("/api/chat", rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: "draft-8", legacyHeaders: false }));
+const positiveInt = (value: string | undefined, fallback: number) => {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+};
+const limits = {
+  perMinute: positiveInt(process.env.REQUESTS_PER_MINUTE, 30),
+  perDay: positiveInt(process.env.DAILY_REQUEST_LIMIT, 500),
+  inputTokens: positiveInt(process.env.MAX_INPUT_TOKENS, 32_000),
+  outputTokens: positiveInt(process.env.MAX_OUTPUT_TOKENS, 8_000),
+  concurrent: positiveInt(process.env.MAX_CONCURRENT_GENERATIONS, 3)
+};
+app.use("/api/chat", rateLimit({ windowMs: 60_000, limit: limits.perMinute, standardHeaders: "draft-8", legacyHeaders: false }));
+app.use("/api/chat", rateLimit({ windowMs: 24 * 60 * 60_000, limit: limits.perDay, standardHeaders: "draft-8", legacyHeaders: false, message: { error: "Достигнут дневной лимит запросов. Попробуйте завтра." } }));
 
 function getSessionToken(req: express.Request) {
   const cookie = req.headers.cookie ?? "";
@@ -75,6 +87,37 @@ function requireAccess(req: express.Request, res: express.Response, next: expres
 }
 
 app.use(["/api/chat", "/api/chat/stream"], requireAccess);
+
+const activeGenerations = new Map<string, number>();
+function limitConcurrentGenerations(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const key = req.ip || req.socket.remoteAddress || "unknown";
+  const active = activeGenerations.get(key) ?? 0;
+  if (active >= limits.concurrent) {
+    return res.status(429).json({ error: "Достигнут лимит одновременных генераций. Дождитесь завершения текущего ответа." });
+  }
+  activeGenerations.set(key, active + 1);
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    const remaining = (activeGenerations.get(key) ?? 1) - 1;
+    if (remaining <= 0) activeGenerations.delete(key);
+    else activeGenerations.set(key, remaining);
+  };
+  res.once("finish", release);
+  res.once("close", release);
+  next();
+}
+app.use(["/api/chat", "/api/chat/stream"], limitConcurrentGenerations);
+
+function estimateInputTokens(messages: Array<{ role: "user" | "assistant"; content: string }>) {
+  // Conservative UTF-8 byte estimate; avoids accepting oversized Cyrillic prompts.
+  return Math.ceil(Buffer.byteLength(JSON.stringify(messages), "utf8") / 3)
+    + Math.ceil(Buffer.byteLength(assistantInstructions, "utf8") / 3);
+}
+function inputWithinLimit(messages: Array<{ role: "user" | "assistant"; content: string }>) {
+  return estimateInputTokens(messages) <= limits.inputTokens;
+}
 
 
 const messageSchema = z.object({
@@ -165,6 +208,7 @@ app.get("/api/health", async (_req, res) => {
     ok: true,
     service: "deepai-api",
     model,
+    limits: { ...limits, window: "1 minute / 24 hours", scope: "per IP; in-memory concurrency counter" },
     openaiConfigured: Boolean(openai),
     telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
     persistentStorage: await databaseReady
@@ -191,7 +235,8 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
     model,
     reasoning: { effort: "high" },
     instructions: assistantInstructions,
-    input: toResponsesInput(messages)
+    input: toResponsesInput(messages),
+    max_output_tokens: limits.outputTokens
   });
   return response.output_text?.trim() || "Не удалось получить текстовый ответ. Попробуйте ещё раз.";
 }
@@ -199,6 +244,7 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
 app.post("/api/chat", async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
+  if (!inputWithinLimit(parsed.data.messages)) return res.status(413).json({ error: `Слишком большой контекст. Максимум около ${limits.inputTokens.toLocaleString("ru-RU")} входных токенов.` });
   try {
     const reply = await generateReply(parsed.data.messages);
     res.json({ reply, model });
@@ -212,6 +258,7 @@ app.post("/api/chat", async (req, res) => {
 app.post("/api/chat/stream", async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
+  if (!inputWithinLimit(parsed.data.messages)) return res.status(413).json({ error: `Слишком большой контекст. Максимум около ${limits.inputTokens.toLocaleString("ru-RU")} входных токенов.` });
   if (!openai) return res.status(503).json({ error: "OPENAI_API_KEY is not configured on the server" });
 
   res.status(200);
@@ -229,6 +276,7 @@ app.post("/api/chat/stream", async (req, res) => {
       reasoning: { effort: "high" },
       instructions: assistantInstructions,
       input: toResponsesInput(parsed.data.messages),
+      max_output_tokens: limits.outputTokens,
       stream: true
     }, { signal: abortController.signal });
     for await (const event of stream) {
