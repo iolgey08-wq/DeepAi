@@ -810,8 +810,9 @@ app.post("/api/diagnostics/inference", requireAccess, inferenceDiagnosticsLimite
 
 const imageGenerationLimiter = rateLimit({ windowMs: 5 * 60_000, limit: 3, standardHeaders: "draft-8", legacyHeaders: false });
 app.post("/api/images/generate", requireAccess, imageGenerationLimiter, express.json({ limit: "32kb" }), async (req, res) => {
-  const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
-  if (!prompt || prompt.length > 4000) return res.status(400).json({ error: "Опишите изображение (от 1 до 4000 символов)." });
+  const parsedPrompt = imageGenerationSchema.safeParse(req.body);
+  if (!parsedPrompt.success) return res.status(400).json({ error: "Опишите изображение (от 1 до 4000 символов)." });
+  const prompt = parsedPrompt.data.prompt;
   if (!openai) return res.status(503).json({ error: "OPENAI_API_KEY не настроен на сервере." });
   try {
     const result = await openai.images.generate({ model: "gpt-image-1", prompt, size: "1024x1024" });
