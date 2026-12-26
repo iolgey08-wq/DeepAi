@@ -299,13 +299,38 @@ export default function App() {
   if (authChecking) return <main className="auth-screen"><div className="auth-card">Подключение к DeepAi…</div></main>;
   if (authRequired && !authenticated) return <main className="auth-screen">
     <form className="auth-card" onSubmit={login}>
-      <div className="brand-mark"><Sparkles size={22} /></div>
-      <h1>Добро пожаловать в DeepAi</h1>
-      <p>Введите пароль доступа, чтобы продолжить.</p>
-      <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Пароль доступа" required />
+      <div className="brand-mark"><span className="brand-glyph" aria-hidden="true" /></div>
+      <h1>{accountMode ? (authMode === "register" ? "Создайте аккаунт DeepAi" : "С возвращением") : "Добро пожаловать в DeepAi"}</h1>
+      <p>{accountMode ? "Войдите в личный аккаунт или зарегистрируйтесь, чтобы сохранять свои диалоги." : "Введите пароль доступа, чтобы продолжить."}</p>
+      {accountMode && <input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Электронная почта" required />}
+      <input type="password" autoComplete={authMode === "register" ? "new-password" : "current-password"} minLength={accountMode && authMode === "register" ? 10 : undefined} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={accountMode ? "Пароль (не менее 10 символов)" : "Пароль доступа"} required />
       {authError && <div className="auth-error">{authError}</div>}
-      <button type="submit" disabled={!password.trim()}>Войти</button>
+      <button type="submit" disabled={!password.trim() || (accountMode && !email.trim())}>{accountMode && authMode === "register" ? "Создать аккаунт" : "Войти"}</button>
+      {accountMode && <button className="auth-toggle" type="button" onClick={() => { setAuthMode(authMode === "login" ? "register" : "login"); setAuthError(""); }}>{authMode === "login" ? "Создать новый аккаунт" : "У меня уже есть аккаунт"}</button>}
     </form>
+  </main>;
+
+  return <main className="shell">
+    <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
+      <div className="brand"><div className="brand-mark"><span className="brand-glyph" aria-hidden="true" /></div><span>Deep<span className="accent">Ai</span></span></div>
+      <button className="new-chat" onClick={() => { setActiveConversationId(crypto.randomUUID()); setMessages([]); setMenuOpen(false); }}><Plus size={17} /> Новый чат</button>
+      <div className="conversation-list">
+        {conversations.map((conversation) => <button key={conversation.id} className={"conversation-link " + (conversation.id === activeConversationId ? "active" : "")} onClick={() => { setActiveConversationId(conversation.id); setMessages(conversation.messages); setMenuOpen(false); }}><span>{conversation.title}</span></button>)}
+      </div>
+      <div className="side-bottom"><div className="model-chip"><span className="pulse" /> GPT-6.3 Astra</div><div className="side-caption">Ваш интеллектуальный помощник</div></div>
+    </aside>
+    <section className="workspace">
+      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span> GPT-6.3 Astra <span className="model-label">Мощная модель</span></div><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "Сервис готов"}</>}</div>{authRequired && <button className="logout" onClick={() => void logout()}>Выйти</button>}</header>
+      {menuOpen && <button className="menu-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
+      <div className="conversation">
+        {messages.length === 0 ? <div className="welcome">
+          <div className="hero-orb"><span className="hero-glyph" aria-hidden="true" /></div>
+          <h1 className="welcome-title">привет! что делаем?</h1>
+          <div className="suggestions">{suggestions.map((item) => <button key={item} onClick={() => void send(item)}>{item}<span>↗</span></button>)}</div>
+        </div> : <div className="messages">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div><div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div></div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
+      </div>
+      <footer className="composer-wrap"><form className="composer" onSubmit={submit}><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim()} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
+    </section>
     {adminDialogOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAdminDialogOpen(false); }}>
       <section className="admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-title">
         <div className="admin-dialog-head"><div><div className="admin-kicker">ЗАКРЫТЫЙ РАЗДЕЛ</div><h2 id="admin-title">Администрирование DeepAi</h2></div><button className="admin-close" onClick={() => setAdminDialogOpen(false)} aria-label="Закрыть">×</button></div>
@@ -331,28 +356,5 @@ export default function App() {
         </form>}
       </section>
     </div>}
-  </main>;
-
-  return <main className="shell">
-    <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
-      <div className="brand"><div className="brand-mark"><span className="brand-glyph" aria-hidden="true" /></div><span>Deep<span className="accent">Ai</span></span></div>
-      <button className="new-chat" onClick={() => { setActiveConversationId(crypto.randomUUID()); setMessages([]); setMenuOpen(false); }}><Plus size={17} /> Новый чат</button>
-      <div className="conversation-list">
-        {conversations.map((conversation) => <button key={conversation.id} className={"conversation-link " + (conversation.id === activeConversationId ? "active" : "")} onClick={() => { setActiveConversationId(conversation.id); setMessages(conversation.messages); setMenuOpen(false); }}><span>{conversation.title}</span></button>)}
-      </div>
-      <div className="side-bottom"><div className="model-chip"><span className="pulse" /> GPT-6.3 Astra</div><div className="side-caption">Ваш интеллектуальный помощник</div></div>
-    </aside>
-    <section className="workspace">
-      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span> GPT-6.3 Astra <span className="model-label">Мощная модель</span></div><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "Сервис готов"}</>}</div>{authRequired && <button className="logout" onClick={() => void logout()}>Выйти</button>}</header>
-      {menuOpen && <button className="menu-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
-      <div className="conversation">
-        {messages.length === 0 ? <div className="welcome">
-          <div className="hero-orb"><span className="hero-glyph" aria-hidden="true" /></div>
-          <h1 className="welcome-title">привет! что делаем?</h1>
-          <div className="suggestions">{suggestions.map((item) => <button key={item} onClick={() => void send(item)}>{item}<span>↗</span></button>)}</div>
-        </div> : <div className="messages">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div><div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div></div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
-      </div>
-      <footer className="composer-wrap"><form className="composer" onSubmit={submit}><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim()} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
-    </section>
   </main>;
 }
