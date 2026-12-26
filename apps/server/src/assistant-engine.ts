@@ -104,14 +104,49 @@ export function calculateDailyTokenBudget(input: {
   dailyInputLimit: number;
   dailyOutputLimit: number;
   requestOutputLimit: number;
+  inputReserved?: number;
+  outputReserved?: number;
 }) {
-  const remainingInputTokens = Math.max(0, input.dailyInputLimit - input.inputUsed);
-  const remainingOutputTokens = Math.max(0, input.dailyOutputLimit - input.outputUsed);
+  const remainingInputTokens = Math.max(0, input.dailyInputLimit - input.inputUsed - (input.inputReserved ?? 0));
+  const remainingOutputTokens = Math.max(0, input.dailyOutputLimit - input.outputUsed - (input.outputReserved ?? 0));
   const outputTokens = Math.min(input.requestOutputLimit, remainingOutputTokens);
   return {
     allowed: input.estimatedInput <= remainingInputTokens && outputTokens > 0,
     outputTokens,
     remainingInputTokens,
     remainingOutputTokens
+  };
+}
+
+export type DailyTokenUsageState = {
+  inputTokens: number;
+  outputTokens: number;
+  reservedInputTokens: number;
+  reservedOutputTokens: number;
+};
+
+export function reserveDailyTokenBudget(
+  state: DailyTokenUsageState,
+  limits: { estimatedInput: number; dailyInputLimit: number; dailyOutputLimit: number; requestOutputLimit: number }
+) {
+  const budget = calculateDailyTokenBudget({
+    inputUsed: state.inputTokens,
+    outputUsed: state.outputTokens,
+    inputReserved: state.reservedInputTokens,
+    outputReserved: state.reservedOutputTokens,
+    ...limits
+  });
+  if (!budget.allowed) return null;
+  state.reservedInputTokens += limits.estimatedInput;
+  state.reservedOutputTokens += budget.outputTokens;
+  let released = false;
+  return {
+    outputTokens: budget.outputTokens,
+    release() {
+      if (released) return;
+      released = true;
+      state.reservedInputTokens = Math.max(0, state.reservedInputTokens - limits.estimatedInput);
+      state.reservedOutputTokens = Math.max(0, state.reservedOutputTokens - budget.outputTokens);
+    }
   };
 }
