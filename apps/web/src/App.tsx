@@ -200,6 +200,9 @@ export default function App() {
     }).then((data) => {
       if (cancelled) return;
       if (data.projects?.length) setProjects(data.projects);
+      else if (projects.length) {
+        void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects }) }).catch(() => undefined);
+      }
       projectsLoaded.current = true;
     }).catch(() => { projectsLoaded.current = true; });
     return () => { cancelled = true; };
