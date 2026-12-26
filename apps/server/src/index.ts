@@ -45,7 +45,7 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
     model,
     input: messages.map((message) => ({
       role: message.role,
-      content: [{ type: "input_text" as const, text: message.content }]
+      content: message.content
     }))
   });
   return response.output_text?.trim() || "Не удалось получить текстовый ответ. Попробуйте ещё раз.";
