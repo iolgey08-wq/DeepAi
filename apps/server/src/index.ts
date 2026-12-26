@@ -36,7 +36,6 @@ const limits = {
   concurrent: positiveInt(process.env.MAX_CONCURRENT_GENERATIONS, 3)
 };
 app.use("/api/chat", rateLimit({ windowMs: 60_000, limit: limits.perMinute, standardHeaders: "draft-8", legacyHeaders: false }));
-app.use("/api/chat", rateLimit({ windowMs: 24 * 60 * 60_000, limit: limits.perDay, standardHeaders: "draft-8", legacyHeaders: false, message: { error: "Достигнут дневной лимит запросов. Попробуйте завтра." } }));
 
 function getSessionToken(req: express.Request) {
   const cookie = req.headers.cookie ?? "";
@@ -107,8 +106,11 @@ function getUsage(req: express.Request) {
   }
   return record;
 }
-function trackRequestUsage(req: express.Request, _res: express.Response, next: express.NextFunction) {
+function trackRequestUsage(req: express.Request, res: express.Response, next: express.NextFunction) {
   const record = getUsage(req);
+  if (record.requests >= limits.perDay) {
+    return res.status(429).json({ error: "Достигнут дневной лимит запросов. Попробуйте завтра." });
+  }
   record.requests += 1;
   if (Array.isArray(req.body?.messages)) {
     record.estimatedInputTokens += Math.ceil(Buffer.byteLength(JSON.stringify(req.body.messages), "utf8") / 3);
