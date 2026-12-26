@@ -23,7 +23,7 @@ pnpm dev
 
 Веб-клиент: `http://localhost:5173`; API: `http://localhost:3000`.
 
-Добавьте `OPENAI_API_KEY` в корневой `.env`. Ключ используется только сервером. Опционально укажите `DATABASE_URL` для сохранения истории Telegram в PostgreSQL. Модель по умолчанию: `gpt-6.3-astra`; уровень рассуждений задаётся через `OPENAI_REASONING_EFFORT` (`low`, `medium`, `high`, `xhigh`, `max`; по умолчанию `high`).
+Добавьте `OPENAI_API_KEY` в корневой `.env`. Ключ используется только сервером. Опционально укажите `DATABASE_URL` для сохранения истории Telegram в PostgreSQL. Модель по умолчанию: `gpt-6.3-astra`; уровень рассуждений задаётся через `OPENAI_REASONING_EFFORT` (`low`, `medium`, `high`, `xhigh`, `max`; по умолчанию `high`). Тайм-аут одного запроса к провайдеру по умолчанию — 180 секунд (`OPENAI_TIMEOUT_MS`), автоматические повторы сетевых/временных ошибок — до двух раз (`OPENAI_MAX_RETRIES`); оба параметра настраиваются через окружение.
 
 ## Возможности чата
 
