@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { calculateDailyTokenBudget, estimateInputTokens, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
-import { chatSchema, messageSchema, type ChatMessage } from "./request-validation.js";
+import { chatSchema, conversationMessagesSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -196,7 +196,7 @@ app.get("/api/conversations", requireAccess, async (req, res) => {
 });
 app.put("/api/conversations/:id", requireAccess, async (req, res) => {
   const id = conversationIdSchema.safeParse(req.params.id);
-  const parsed = z.object({ messages: z.array(messageSchema).max(60) }).safeParse(req.body);
+  const parsed = z.object({ messages: conversationMessagesSchema }).safeParse(req.body);
   if (!id.success || !parsed.success) return res.status(400).json({ error: "Некорректный диалог" });
   const key = webConversationKey(req, id.data);
   webHistory.set(key, parsed.data.messages);
