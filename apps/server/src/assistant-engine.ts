@@ -1,6 +1,7 @@
 export type DeepAiMessage = {
   role: "user" | "assistant";
   content: string;
+  images?: string[];
 };
 
 export const assistantInstructions = [
@@ -33,7 +34,14 @@ export function estimateInputTokens(messages: DeepAiMessage[], instructions = as
 export function toResponsesInput(messages: DeepAiMessage[]) {
   return messages.map((message) => ({
     role: message.role,
-    content: message.content
+    content: [
+      { type: "input_text" as const, text: message.content },
+      ...(message.images ?? []).map((image_url) => ({
+        type: "input_image" as const,
+        image_url,
+        detail: "auto" as const
+      }))
+    ]
   }));
 }
 
