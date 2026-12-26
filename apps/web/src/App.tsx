@@ -69,9 +69,10 @@ export default function App() {
   useEffect(() => {
     fetch("/api/auth/status")
       .then((response) => response.json())
-      .then((data: { required: boolean; authenticated: boolean }) => {
+      .then((data: { required: boolean; authenticated: boolean; mode?: string }) => {
         setAuthRequired(data.required);
         setAuthenticated(data.authenticated);
+        setAccountMode(data.mode === "accounts");
       })
       .catch(() => setAuthRequired(false))
       .finally(() => setAuthChecking(false));
@@ -284,6 +285,7 @@ export default function App() {
       if (!response.ok) throw new Error(data.error || "Не удалось войти");
       setAuthenticated(true);
       setPassword("");
+      setEmail("");
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Ошибка входа");
     }
