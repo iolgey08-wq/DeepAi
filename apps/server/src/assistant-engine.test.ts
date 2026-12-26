@@ -126,3 +126,12 @@ test("video references are included only after a file upload ID is supplied", ()
 test("video understanding tool is opt-in", () => {
   assert.deepEqual(getAssistantTools(false, false, true), [{ type: "video_read", execution: "server" }]);
 });
+
+test("audio and video payload sizes contribute to context estimation", () => {
+  const shortAudio = estimateInputTokens([{ role: "user", content: "analyze", audio: { data: "data:audio/mpeg;base64,AAAA" } }]);
+  const largeAudio = estimateInputTokens([{ role: "user", content: "analyze", audio: { data: "data:audio/mpeg;base64," + "A".repeat(2_000_000) } }]);
+  const shortVideo = estimateInputTokens([{ role: "user", content: "analyze", video: { filename: "clip.mp4", data: "data:video/mp4;base64,AAAA" } }]);
+  const largeVideo = estimateInputTokens([{ role: "user", content: "analyze", video: { filename: "clip.mp4", data: "data:video/mp4;base64," + "A".repeat(2_000_000) } }]);
+  assert.ok(largeAudio > shortAudio);
+  assert.ok(largeVideo > shortVideo);
+});
