@@ -627,7 +627,15 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
       tools: getAssistantTools(),
       max_output_tokens: maxOutputTokens
     }, { signal });
-    return { text: response.output_text?.trim() || "Не удалось получить текстовый ответ. Попробуйте ещё раз.", usage: response.usage };
+    if (response.status === "failed" || response.status === "cancelled") {
+      throw new Error("The model response did not complete successfully");
+    }
+    return {
+      text: response.output_text?.trim() || "Не удалось получить текстовый ответ. Попробуйте ещё раз.",
+      usage: response.usage,
+      incomplete: response.status === "incomplete",
+      incompleteReason: response.incomplete_details?.reason
+    };
   } finally {
     await prepared.cleanup();
   }
@@ -656,7 +664,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   try {
     const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal);
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens, estimatedInput, reservation.outputTokens);
-    res.json({ reply: result.text, model, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
+    res.json({ reply: result.text, model, incomplete: result.incomplete, incompleteReason: result.incompleteReason, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
     logRequestError("chat.request", error, res.locals.requestId);
     const message = error instanceof Error ? error.message : "Unknown server error";
@@ -829,7 +837,9 @@ if (telegramToken) {
         const result = await generateReply(requestMessages, reservation.outputTokens);
         quota.inputTokens += result.usage?.input_tokens ?? estimatedInput;
         quota.outputTokens += result.usage?.output_tokens ?? reservation.outputTokens;
-        const reply = result.text;
+        const reply = result.incomplete
+          ? `${result.text}\\n\\n[Ответ мог быть неполным из-за ограничения длины.]`
+          : result.text;
         history.push({ role: "assistant", content: reply });
         await saveTelegramHistory(historyKey, history.slice(-20));
         for (let offset = 0; offset < reply.length; offset += 4000) {
