@@ -40,7 +40,7 @@ const limits = {
   outputTokens: positiveInt(process.env.MAX_OUTPUT_TOKENS, 8_000),
   concurrent: positiveInt(process.env.MAX_CONCURRENT_GENERATIONS, 3)
 };
-app.use("/api/chat", rateLimit({ windowMs: 60_000, limit: limits.perMinute, standardHeaders: "draft-8", legacyHeaders: false }));
+const chatRateLimiter = rateLimit({ windowMs: 60_000, limit: limits.perMinute, standardHeaders: "draft-8", legacyHeaders: false });
 
 function getSessionToken(req: express.Request) {
   const cookie = req.headers.cookie ?? "";
@@ -124,7 +124,6 @@ function trackModelUsage(req: express.Request, inputTokens?: number, outputToken
   if (typeof inputTokens === "number" && Number.isFinite(inputTokens)) record.inputTokens += inputTokens;
   if (typeof outputTokens === "number" && Number.isFinite(outputTokens)) record.outputTokens += outputTokens;
 }
-app.use(["/api/chat", "/api/chat/stream"], trackRequestUsage);
 
 const activeGenerations = new Map<string, number>();
 function limitConcurrentGenerations(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -146,7 +145,6 @@ function limitConcurrentGenerations(req: express.Request, res: express.Response,
   res.once("close", release);
   next();
 }
-app.use(["/api/chat", "/api/chat/stream"], limitConcurrentGenerations);
 
 function inputWithinLimit(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>) {
   return estimateInputTokens(messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT)) <= limits.inputTokens;
@@ -424,7 +422,7 @@ async function generateReply(messages: Array<{ role: "user" | "assistant"; conte
   }
 }
 
-app.post("/api/chat", async (req, res) => {
+app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
@@ -452,7 +450,7 @@ app.post("/api/chat", async (req, res) => {
   }
 });
 
-app.post("/api/chat/stream", async (req, res) => {
+app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
