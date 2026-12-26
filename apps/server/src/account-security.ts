@@ -78,7 +78,7 @@ export function createAdminSessionToken(secret: string, now = Date.now()) {
 
 export function verifyAdminSessionToken(token: string, secret: string, now = Date.now()) {
   const [expiresAt, signature, extra] = token.split(".");
-  if (!expiresAt || !signature || extra !== undefined || !/^\\d+$/.test(expiresAt)) return false;
+  if (!expiresAt || !signature || extra !== undefined || !/^\d+$/.test(expiresAt)) return false;
   const expiry = Number(expiresAt);
   if (!Number.isSafeInteger(expiry) || expiry < now || expiry > now + ADMIN_SESSION_LIFETIME_MS + 5_000) return false;
   const expected = createHmac("sha256", secret).update(`admin:${expiresAt}`).digest();
