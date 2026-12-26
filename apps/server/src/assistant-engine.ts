@@ -42,32 +42,41 @@ export function estimateInputTokens(messages: DeepAiMessage[], instructions = as
 }
 
 export function toResponsesInput(messages: DeepAiMessage[], videoFileIds: Array<string | undefined> = []) {
-  return messages.map((message, index) => ({
-    role: message.role,
-    content: [
-      ...(message.content ? [{ type: "input_text" as const, text: message.content }] : []),
-      ...(message.images ?? []).map((image_url) => ({
-        type: "input_image" as const,
-        image_url,
-        detail: "auto" as const
-      })),
-      ...(message.files ?? []).map((file) => ({
-        type: "input_file" as const,
-        filename: file.filename,
-        file_data: file.data
-      })),
-      ...(message.audio ? [{
-        type: "input_audio" as const,
-        audio_url: message.audio.data,
-        ...(message.audio.sampleRate ? { format: { type: "audio/pcm" as const, sample_rate: message.audio.sampleRate } } : {})
-      }] : []),
-      ...(message.video && videoFileIds[index] ? [{
-        type: "input_video_reference" as const,
-        execution: "server" as const,
-        file_id: videoFileIds[index] as string
-      }] : [])
-    ]
-  }));
+  return messages.map((message, index) => {
+    const textContent = message.content ? [{ type: "input_text" as const, text: message.content }] : [];
+    if (message.role === "assistant") {
+      if (message.images?.length || message.files?.length || message.audio || message.video) {
+        throw new Error("Attachments are only supported on user messages");
+      }
+      return { role: "assistant" as const, content: textContent };
+    }
+    return {
+      role: "user" as const,
+      content: [
+        ...textContent,
+        ...(message.images ?? []).map((image_url) => ({
+          type: "input_image" as const,
+          image_url,
+          detail: "auto" as const
+        })),
+        ...(message.files ?? []).map((file) => ({
+          type: "input_file" as const,
+          filename: file.filename,
+          file_data: file.data
+        })),
+        ...(message.audio ? [{
+          type: "input_audio" as const,
+          audio_url: message.audio.data,
+          ...(message.audio.sampleRate ? { format: { type: "audio/pcm" as const, sample_rate: message.audio.sampleRate } } : {})
+        }] : []),
+        ...(message.video && videoFileIds[index] ? [{
+          type: "input_video_reference" as const,
+          execution: "server" as const,
+          file_id: videoFileIds[index] as string
+        }] : [])
+      ]
+    };
+  });
 }
 
 export function getAssistantInstructions(customPrompt?: string): string {
