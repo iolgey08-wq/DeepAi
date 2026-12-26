@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Bot, Menu, Plus, Send, Sparkles, User, Wifi, WifiOff } from "lucide-react";
+import { Bot, Menu, Plus, Send, Sparkles, User, Wifi, WifiOff, X } from "lucide-react";
 
 type Message = { role: "user" | "assistant"; content: string };
 const suggestions = ["Объясни сложную тему простыми словами", "Помоги написать и проверить код", "Составь план обучения на неделю"];
@@ -9,6 +9,7 @@ export default function App() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [online, setOnline] = useState<boolean | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -46,14 +47,14 @@ export default function App() {
   }
 
   return <main className="shell">
-    <aside className="sidebar">
+    <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
       <div className="brand"><div className="brand-mark"><Sparkles size={20} /></div><span>Deep<span className="accent">Ai</span></span></div>
-      <button className="new-chat" onClick={() => setMessages([])}><Plus size={17} /> Новый чат</button>
+      <button className="new-chat" onClick={() => { setMessages([]); setMenuOpen(false); }}><Plus size={17} /> Новый чат</button>
       <div className="side-bottom"><div className="model-chip"><span className="pulse" /> GPT-6.3 Astra</div><div className="side-caption">Ваш интеллектуальный помощник</div></div>
     </aside>
     <section className="workspace">
-      <header className="topbar"><button className="mobile-menu" aria-label="Меню"><Menu /></button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span> GPT-6.3 Astra <span className="model-label">Мощная модель</span></div><div className="connection">{online === false ? <><WifiOff size={14}/> Нет связи</> : <><Wifi size={14}/> {online === null ? "Проверка" : "Сервис готов"}</>}</div></header>
-      <div className="conversation">
+      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span> GPT-6.3 Astra <span className="model-label">Мощная модель</span></div><div className="connection">{online === false ? <><WifiOff size={14}/> Нет связи</> : <><Wifi size={14}/> {online === null ? "Проверка" : "Сервис готов"}</>}</div></header>
+      {menuOpen && <button className="menu-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}\n      <div className="conversation">
         {messages.length === 0 ? <div className="welcome">
           <div className="hero-orb"><Sparkles size={29} /></div>
           <div className="eyebrow">ВАШ ИИ-АССИСТЕНТ</div>
