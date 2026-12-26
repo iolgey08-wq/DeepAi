@@ -42,15 +42,45 @@ export default function App() {
     setMessages(next);
     setDraft("");
     setBusy(true);
+    const assistantMessage: Message = { role: "assistant", content: "" };
+    setMessages([...next, assistantMessage]);
     try {
-      const response = await fetch("/api/chat", {
+      const response = await fetch("/api/chat/stream", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
         body: JSON.stringify({ messages: next.slice(-60) })
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Ошибка сервера");
-      setMessages([...next, { role: "assistant", content: data.reply }]);
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "Ошибка сервера");
+      }
+      if (!response.body) throw new Error("Браузер не поддерживает потоковые ответы");
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let answer = "";
+
+      const processLine = (line: string) => {
+        if (!line.startsWith("data: ")) return;
+        const payload = JSON.parse(line.slice(6)) as { delta?: string; error?: string };
+        if (payload.error) throw new Error(payload.error);
+        if (payload.delta) {
+          answer += payload.delta;
+          setMessages([...next, { role: "assistant", content: answer }]);
+        }
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) processLine(line.trimEnd());
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) processLine(buffer.trimEnd());
+      if (!answer) setMessages([...next, { role: "assistant", content: "Модель вернула пустой ответ. Попробуйте ещё раз." }]);
     } catch (error) {
       const reason = error instanceof Error ? error.message : "Неизвестная ошибка";
       setMessages([...next, { role: "assistant", content: `Не получилось получить ответ: ${reason}` }]);
