@@ -53,6 +53,7 @@ function positiveInt(value: string | undefined, fallback: number) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 function nonNegativeInt(value: string | undefined, fallback: number) {
+  if (value === undefined || value.trim() === "") return fallback;
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
