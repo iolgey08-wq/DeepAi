@@ -62,6 +62,11 @@ function validateConversationAttachments(messages: z.infer<typeof messageSchema>
 export const conversationMessagesSchema = z.array(messageSchema).max(60).superRefine(validateConversationAttachments);
 export const chatSchema = z.object({
   messages: z.array(messageSchema).min(1).max(60)
-}).superRefine((payload, context) => validateConversationAttachments(payload.messages, context));
+}).superRefine((payload, context) => {
+  validateConversationAttachments(payload.messages, context);
+  if (payload.messages[payload.messages.length - 1]?.role !== "user") {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["messages"], message: "The latest chat message must be from the user" });
+  }
+});
 
 export type ChatMessage = z.infer<typeof messageSchema>;
