@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hashPassword, verifyPassword, normalizeEmail, isValidEmail, verifyAdminUnlockCode, createOpaqueSessionToken, hashSessionToken, createAdminSessionToken, verifyAdminSessionToken } from "./account-security.js";
+import { hashPassword, verifyPassword, normalizeEmail, isValidEmail, verifyAdminUnlockCode, createOpaqueSessionToken, hashSessionToken, createAdminSessionToken, verifyAdminSessionToken, createAccountSessionToken, verifyAccountSessionToken } from "./account-security.js";
 
 test("password hashes are salted and verify only the original password", async () => {
   const first = await hashPassword("correct horse battery");
@@ -52,4 +52,15 @@ test("administrator sessions are signed, short-lived, and reject tampering", () 
   assert.equal(verifyAdminSessionToken(token, "different-session-secret-long-enough", now), false);
   assert.equal(verifyAdminSessionToken(token + "x", secret, now), false);
   assert.equal(verifyAdminSessionToken(token + ".extra", secret, now), false);
+});
+
+test("account session tokens bind a user id to a signed seven-day expiry", () => {
+  const now = 1_800_000_000_000;
+  const secret = "a-production-session-secret-long-enough";
+  const userId = "2e0e6f4a-0b2d-4c62-9e7b-8c76f4d0b101";
+  const token = createAccountSessionToken(userId, secret, now);
+  assert.equal(verifyAccountSessionToken(token, secret, now), userId);
+  assert.equal(verifyAccountSessionToken(token, secret, now + 7 * 24 * 60 * 60_000 + 1), null);
+  assert.equal(verifyAccountSessionToken(token, "different-session-secret-long-enough", now), null);
+  assert.equal(verifyAccountSessionToken(token + "x", secret, now), null);
 });
