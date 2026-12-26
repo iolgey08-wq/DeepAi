@@ -272,7 +272,7 @@ app.get("/api/health", async (_req, res) => {
     ok: true,
     service: "deepai-api",
     model,
-    limits: { ...limits, window: "1 minute / 24 hours", scope: "per IP; in-memory concurrency counter" },
+    limits: { ...limits, window: "1 minute / UTC day", scope: "per IP; in-memory concurrency counter" },
     openaiConfigured: Boolean(openai),
     telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
     persistentStorage: await databaseReady
