@@ -38,7 +38,7 @@ pnpm dev
 Задайте `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` и публичный `APP_BASE_URL`, затем выполните:
 
 ```bash
-node scripts/set-telegram-webhook.mjs
+pnpm telegram:webhook
 ```
 
 ## Android
