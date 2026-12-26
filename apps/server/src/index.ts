@@ -22,7 +22,7 @@ const model = process.env.OPENAI_MODEL || "gpt-6.3-astra";
 const reasoningEffort = z.enum(["low", "medium", "high", "xhigh", "max"]).catch("high").parse(process.env.OPENAI_REASONING_EFFORT);
 const apiKey = process.env.OPENAI_API_KEY;
 const openaiTimeoutMs = positiveInt(process.env.OPENAI_TIMEOUT_MS, 180_000);
-const openaiMaxRetries = positiveInt(process.env.OPENAI_MAX_RETRIES, 2);
+const openaiMaxRetries = nonNegativeInt(process.env.OPENAI_MAX_RETRIES, 2);
 const openai = apiKey ? new OpenAI({ apiKey, timeout: openaiTimeoutMs, maxRetries: openaiMaxRetries }) : null;
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
 const sessionSecret = process.env.SESSION_SECRET || randomBytes(32).toString("hex");
@@ -33,6 +33,10 @@ app.use(express.json({ limit: "48mb" }));
 function positiveInt(value: string | undefined, fallback: number) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+function nonNegativeInt(value: string | undefined, fallback: number) {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
 const limits = {
   perMinute: positiveInt(process.env.REQUESTS_PER_MINUTE, 30),
