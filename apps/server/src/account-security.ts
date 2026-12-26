@@ -1,4 +1,4 @@
-import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
 const scrypt = promisify(scryptCallback);
@@ -60,12 +60,6 @@ export function createOpaqueSessionToken() {
 }
 
 export function hashSessionToken(token: string) {
-  return Buffer.from(token, "utf8").length === 0 ? "" : randomBytes(0).toString("hex") || createHashHex(token);
+  return token.length === 0 ? "" : createHash("sha256").update(token).digest("hex");
 }
 
-function createHashHex(value: string) {
-  // A fixed-length digest is suitable for indexing opaque session tokens in the database.
-  return createHash("sha256").update(value).digest("hex");
-}
-
-import { createHash } from "node:crypto";
