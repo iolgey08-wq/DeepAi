@@ -396,7 +396,7 @@ async function saveTelegramHistory(key: string, messages: Array<{ role: "user" |
   }
 }
 
-async function clearTelegramHistory(key: string) {
+async function clearTelegramHistory(key: string): Promise<boolean> {
   telegramHistory.delete(key);
   if (database && await databaseReady) {
     try {
@@ -406,8 +406,10 @@ async function clearTelegramHistory(key: string) {
       );
     } catch (error) {
       logRequestError("telegram_history.clear", error, "system");
+      return false;
     }
   }
+  return true;
 }
 
 app.get("/api/usage", requireAccess, (req, res) => {
@@ -714,8 +716,10 @@ if (telegramToken) {
       return;
     }
     if (text.startsWith("/reset")) {
-      await clearTelegramHistory(historyKey);
-      await ctx.reply("История диалога очищена. Начнём заново!");
+      const cleared = await clearTelegramHistory(historyKey);
+      await ctx.reply(cleared
+        ? "История диалога очищена. Начнём заново!"
+        : "Не удалось удалить сохранённую историю. Попробуй ещё раз позже.");
       return;
     }
     if (!text || text.startsWith("/start")) {
