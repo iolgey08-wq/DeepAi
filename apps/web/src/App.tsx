@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Bot, Menu, Plus, Send, Sparkles, Square, User, Wifi, WifiOff, X } from "lucide-react";
+import { Bot, FileText, Menu, Paperclip, Plus, Send, Sparkles, Square, User, Wifi, WifiOff, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-type Message = { role: "user" | "assistant"; content: string };
+type Message = { role: "user" | "assistant"; content: string; files?: Array<{ filename: string; data: string }>; images?: string[] };
+type PendingAttachment = { name: string; data: string; kind: "file" | "image" };
 type Conversation = { id: string; title: string; updatedAt: number; messages: Message[] };
 type UsageStats = { dateUtc: string; requests: number; inputTokens: number; outputTokens: number; activeGenerations: number; limits: { perDay: number; inputTokens: number; outputTokens: number } };
 type AdminOverview = { model: string; reasoningEffort: string; service: { apiConfigured: boolean; databaseConfigured: boolean; telegramConfigured: boolean }; limits: Record<string, number>; adminSessionSeconds: number };
@@ -44,6 +45,7 @@ export default function App() {
     return savedConversation?.messages ?? loadLegacyMessages();
   });
   const [draft, setDraft] = useState("");
+  const [pendingFiles, setPendingFiles] = useState<PendingAttachment[]>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<ServiceStatus>("checking");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -62,6 +64,7 @@ export default function App() {
   const [adminOverview, setAdminOverview] = useState<AdminOverview | null>(null);
   const [adminLoading, setAdminLoading] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const historyLoaded = useRef(false);
   const historySaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -208,10 +211,17 @@ export default function App() {
 
   async function send(text = draft) {
     const value = text.trim();
-    if (!value || busy) return;
-    const next = [...messages, { role: "user" as const, content: value }];
+    if ((!value && pendingFiles.length === 0) || busy) return;
+    const userMessage: Message = {
+      role: "user",
+      content: value || "Проанализируй, пожалуйста, прикреплённые файлы.",
+      ...(pendingFiles.some((item) => item.kind === "file") ? { files: pendingFiles.filter((item) => item.kind === "file").map((item) => ({ filename: item.name, data: item.data })) } : {}),
+      ...(pendingFiles.some((item) => item.kind === "image") ? { images: pendingFiles.filter((item) => item.kind === "image").map((item) => item.data) } : {})
+    };
+    const next = [...messages, userMessage];
     setMessages(next);
     setDraft("");
+    setPendingFiles([]);
     setBusy(true);
     const controller = new AbortController();
     activeRequest.current = controller;
@@ -266,6 +276,50 @@ export default function App() {
       setBusy(false);
       void refreshUsage();
     }
+  }
+
+  async function attachFiles(fileList: FileList | null) {
+    if (!fileList) return;
+    const selected = Array.from(fileList);
+    const additions: PendingAttachment[] = [];
+    let imageCount = pendingFiles.filter((item) => item.kind === "image").length;
+    let documentCount = pendingFiles.filter((item) => item.kind === "file").length;
+    for (const file of selected) {
+      const isImage = ["image/png", "image/jpeg", "image/webp"].includes(file.type);
+      const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+      const isDocument = ["pdf", "txt", "md", "csv", "json"].includes(extension);
+      if (!isImage && !isDocument) {
+        setAuthError("Поддерживаются изображения PNG/JPEG/WebP и документы PDF/TXT/MD/CSV/JSON.");
+        continue;
+      }
+      if (file.size > 4 * 1024 * 1024) {
+        setAuthError("Размер одного вложения не должен превышать 4 МиБ.");
+        continue;
+      }
+      if (isImage && imageCount >= 4) {
+        setAuthError("К одному сообщению можно прикрепить не более четырёх изображений.");
+        continue;
+      }
+      if (isDocument && documentCount >= 2) {
+        setAuthError("К одному сообщению можно прикрепить не более двух документов.");
+        continue;
+      }
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(new Error("Не удалось прочитать файл"));
+        reader.readAsDataURL(file);
+      }).catch(() => "");
+      if (!data) {
+        setAuthError("Не удалось прочитать один из файлов.");
+        continue;
+      }
+      additions.push({ name: file.name, data, kind: isImage ? "image" : "file" });
+      if (isImage) imageCount += 1;
+      else documentCount += 1;
+    }
+    setPendingFiles((current) => [...current, ...additions]);
+    if (additions.length) setAuthError("");
   }
 
   function stopGeneration() {
@@ -332,9 +386,9 @@ export default function App() {
           <div className="hero-orb"><span className="hero-glyph" aria-hidden="true" /></div>
           <h1 className="welcome-title">привет! что делаем?</h1>
           <div className="suggestions">{suggestions.map((item) => <button key={item} onClick={() => void send(item)}>{item}<span>↗</span></button>)}</div>
-        </div> : <div className="messages">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div><div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div></div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
+        </div> : <div className="messages">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div>{message.files?.map((file) => <div className="message-attachment" key={file.filename}><FileText size={14}/><span>{file.filename}</span></div>)}{message.images?.map((src, imageIndex) => <img className="message-image" key={imageIndex} src={src} alt="Прикреплённое изображение" />)}<div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div></div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
       </div>
-      <footer className="composer-wrap"><form className="composer" onSubmit={submit}><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim()} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
+      <footer className="composer-wrap">{pendingFiles.length > 0 && <div className="attachment-tray">{pendingFiles.map((file, index) => <div className="attachment-chip" key={file.name + index}>{file.kind === "image" ? <span>Изображение</span> : <FileText size={13}/>}<span>{file.name}</span><button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Удалить вложение">×</button></div>)}</div>}<form className="composer" onSubmit={submit}><input ref={fileInputRef} className="file-input" type="file" multiple accept=".pdf,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/pdf,text/plain,text/csv,application/json" onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /><button className="attach-button" type="button" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файлы"><Paperclip size={18}/></button><textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim() && pendingFiles.length === 0} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
     </section>
     {adminDialogOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAdminDialogOpen(false); }}>
       <section className="admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-title">
