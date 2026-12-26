@@ -73,6 +73,7 @@ const limits = {
   inputTokens: positiveInt(process.env.MAX_INPUT_TOKENS, 32_000),
   outputTokens: positiveInt(process.env.MAX_OUTPUT_TOKENS, 8_000),
   concurrent: positiveInt(process.env.MAX_CONCURRENT_GENERATIONS, 3),
+  globalConcurrent: positiveInt(process.env.MAX_GLOBAL_CONCURRENT_GENERATIONS, 50),
   telegramConcurrent: positiveInt(process.env.MAX_CONCURRENT_TELEGRAM_GENERATIONS, 20)
 };
 const chatRateLimiter = rateLimit({ windowMs: 60_000, limit: limits.perMinute, standardHeaders: "draft-8", legacyHeaders: false });
@@ -141,8 +142,12 @@ function getUsage(req: express.Request) {
     usageByIp.set(key, record);
   }
   if (usageByIp.size > 10_000) {
-    const oldest = usageByIp.keys().next().value;
-    if (oldest) usageByIp.delete(oldest);
+    const oldestInactive = [...usageByIp.entries()].find(([candidateKey, candidate]) =>
+      (activeGenerations.get(candidateKey) ?? 0) === 0 &&
+      candidate.reservedInputTokens === 0 &&
+      candidate.reservedOutputTokens === 0
+    );
+    if (oldestInactive) usageByIp.delete(oldestInactive[0]);
   }
   return record;
 }
@@ -161,17 +166,23 @@ function trackModelUsage(req: express.Request, inputTokens?: number, outputToken
 }
 
 const activeGenerations = new Map<string, number>();
+let activeGenerationTotal = 0;
 function limitConcurrentGenerations(req: express.Request, res: express.Response, next: express.NextFunction) {
   const key = req.ip || req.socket.remoteAddress || "unknown";
   const active = activeGenerations.get(key) ?? 0;
   if (active >= limits.concurrent) {
     return res.status(429).json({ error: "Достигнут лимит одновременных генераций. Дождитесь завершения текущего ответа." });
   }
+  if (activeGenerationTotal >= limits.globalConcurrent) {
+    return res.status(503).json({ error: "Сервер достиг общего лимита одновременных генераций. Попробуйте позже." });
+  }
   activeGenerations.set(key, active + 1);
+  activeGenerationTotal += 1;
   let released = false;
   const release = () => {
     if (released) return;
     released = true;
+    activeGenerationTotal = Math.max(0, activeGenerationTotal - 1);
     const remaining = (activeGenerations.get(key) ?? 1) - 1;
     if (remaining <= 0) activeGenerations.delete(key);
     else activeGenerations.set(key, remaining);
