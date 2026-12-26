@@ -206,7 +206,7 @@ export default function App() {
 
   return <main className="shell">
     <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
-      <div className="brand"><div className="brand-mark"><Sparkles size={20} /></div><span>Deep<span className="accent">Ai</span></span></div>
+      <div className="brand"><div className="brand-mark"><span className="brand-glyph" aria-hidden="true" /></div><span>Deep<span className="accent">Ai</span></span></div>
       <button className="new-chat" onClick={() => { setActiveConversationId(crypto.randomUUID()); setMessages([]); setMenuOpen(false); }}><Plus size={17} /> Новый чат</button>
       <div className="conversation-list">
         {conversations.map((conversation) => <button key={conversation.id} className={"conversation-link " + (conversation.id === activeConversationId ? "active" : "")} onClick={() => { setActiveConversationId(conversation.id); setMessages(conversation.messages); setMenuOpen(false); }}><span>{conversation.title}</span></button>)}
@@ -218,10 +218,8 @@ export default function App() {
       {menuOpen && <button className="menu-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
       <div className="conversation">
         {messages.length === 0 ? <div className="welcome">
-          <div className="hero-orb"><Sparkles size={29} /></div>
-          <div className="eyebrow">ВАШ ИИ-АССИСТЕНТ</div>
-          <h1>Привет! Я <span>DeepAi</span>.</h1>
-          <p>Помогаю думать, создавать, разбираться в сложном и превращать идеи в результат.</p>
+          <div className="hero-orb"><span className="hero-glyph" aria-hidden="true" /></div>
+          <h1 className="welcome-title">привет! что делаем?</h1>
           <div className="suggestions">{suggestions.map((item) => <button key={item} onClick={() => void send(item)}>{item}<span>↗</span></button>)}</div>
         </div> : <div className="messages">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div><div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div></div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
       </div>
