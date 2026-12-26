@@ -70,3 +70,13 @@ test("accepts an optional bounded model identifier in chat requests", () => {
   assert.equal(chatSchema.safeParse({ model: "", messages }).success, false);
   assert.equal(chatSchema.safeParse({ model: "x".repeat(161), messages }).success, false);
 });
+
+
+test("accepts opt-in web search and code interpreter flags", () => {
+  const messages = [{ role: "user", content: "Research and calculate" }] as const;
+  assert.equal(chatSchema.safeParse({ messages, webSearch: true }).success, true);
+  assert.equal(chatSchema.safeParse({ messages, codeInterpreter: true }).success, true);
+  assert.equal(chatSchema.safeParse({ messages, webSearch: true, codeInterpreter: true }).success, true);
+  assert.equal(chatSchema.safeParse({ messages, webSearch: "yes" }).success, false);
+  assert.equal(chatSchema.safeParse({ messages, codeInterpreter: 1 }).success, false);
+});
