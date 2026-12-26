@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -17,11 +18,64 @@ const port = Number(process.env.PORT ?? 3000);
 const model = process.env.OPENAI_MODEL || "gpt-6.3-astra";
 const apiKey = process.env.OPENAI_API_KEY;
 const openai = apiKey ? new OpenAI({ apiKey }) : null;
+const accessPassword = process.env.APP_ACCESS_PASSWORD;
+const sessionSecret = process.env.SESSION_SECRET || randomBytes(32).toString("hex");
 
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
 app.use(express.json({ limit: "1mb" }));
 app.use("/api/chat", rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: "draft-8", legacyHeaders: false }));
+
+function getSessionToken(req: express.Request) {
+  const cookie = req.headers.cookie ?? "";
+  const match = cookie.match(/(?:^|;\\s*)deepai_session=([^;]+)/);
+  return match?.[1] ?? "";
+}
+
+function isAuthenticated(req: express.Request) {
+  if (!accessPassword) return true;
+  const token = getSessionToken(req);
+  const [expiresAt, signature] = token.split(".");
+  if (!expiresAt || !signature || !/^\\d+$/.test(expiresAt) || Number(expiresAt) < Date.now()) return false;
+  const expected = createHmac("sha256", sessionSecret).update(expiresAt).digest("base64url");
+  const actualBuffer = Buffer.from(signature);
+  const expectedBuffer = Buffer.from(expected);
+  return actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer);
+}
+
+const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false });
+
+app.get("/api/auth/status", (req, res) => {
+  res.json({ required: Boolean(accessPassword), authenticated: isAuthenticated(req) });
+});
+
+app.post("/api/auth/login", loginLimiter, (req, res) => {
+  if (!accessPassword) return res.json({ ok: true, required: false });
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  const provided = Buffer.from(password);
+  const expected = Buffer.from(accessPassword);
+  const valid = provided.length === expected.length && timingSafeEqual(provided, expected);
+  if (!valid) return res.status(401).json({ error: "Неверный пароль" });
+  const expiresAt = String(Date.now() + 7 * 24 * 60 * 60_000);
+  const signature = createHmac("sha256", sessionSecret).update(expiresAt).digest("base64url");
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  res.setHeader("Set-Cookie", `deepai_session=${expiresAt}.${signature}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`);
+  res.json({ ok: true });
+});
+
+app.post("/api/auth/logout", (_req, res) => {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  res.setHeader("Set-Cookie", `deepai_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
+  res.json({ ok: true });
+});
+
+function requireAccess(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (isAuthenticated(req)) return next();
+  return res.status(401).json({ error: "Для продолжения войдите в DeepAi" });
+}
+
+app.use(["/api/chat", "/api/chat/stream"], requireAccess);
+
 
 const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
