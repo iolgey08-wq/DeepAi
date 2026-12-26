@@ -12,7 +12,8 @@ test("accepts text-only and supported multimodal user messages", () => {
   assert.equal(messageSchema.safeParse({ role: "user", content: "Hello" }).success, true);
   assert.equal(messageSchema.safeParse({ role: "user", content: "", images: [image] }).success, true);
   assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "report.pdf", data: pdf }] }).success, true);
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: audio } }).success, true);
+  const encodedAudio = messageSchema.safeParse({ role: "user", content: "", audio: { data: audio } });
+  assert.equal(encodedAudio.success, true, JSON.stringify(encodedAudio));
   assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: pcm, sampleRate: 16000 } }).success, true);
   assert.equal(messageSchema.safeParse({ role: "user", content: "", video }).success, true);
 });
