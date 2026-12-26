@@ -735,7 +735,7 @@ export default function App() {
         if (response.status === 401) setAuthenticated(false);
         throw new Error(message);
       }
-      if (typeof data.image !== "string" || !/^data:image\\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(data.image)) {
+      if (typeof data.image !== "string" || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(data.image)) {
         throw new Error("Сервис вернул изображение в неподдерживаемом формате");
       }
       setGeneratedImage(data.image);
