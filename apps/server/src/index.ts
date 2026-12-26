@@ -346,6 +346,41 @@ app.get("/api/health", async (_req, res) => {
   });
 });
 
+const diagnosticsLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false });
+app.get("/api/diagnostics/model", requireAccess, diagnosticsLimiter, async (_req, res) => {
+  if (!openai) {
+    return res.status(503).json({
+      ready: false,
+      stage: "configuration",
+      model,
+      error: "OPENAI_API_KEY is not configured"
+    });
+  }
+  try {
+    const modelInfo = await openai.models.retrieve(model);
+    return res.json({
+      ready: true,
+      stage: "model-access",
+      model: modelInfo.id,
+      reasoningEffort,
+      inferenceTested: false,
+      note: "Model access was checked without generating a response or consuming output tokens."
+    });
+  } catch (error) {
+    const status = typeof error === "object" && error !== null && "status" in error
+      ? Number((error as { status?: unknown }).status)
+      : 0;
+    return res.status(502).json({
+      ready: false,
+      stage: "model-access",
+      model,
+      error: status === 401 ? "The API key is invalid or unauthorized."
+        : status === 404 ? "The configured model is not available to this API project."
+          : "The model access check failed. Verify the API key, project permissions, and network."
+    });
+  }
+});
+
 app.get("/api/capabilities", requireAccess, (_req, res) => {
   res.json({
     model,
