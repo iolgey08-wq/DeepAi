@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 import OpenAI from "openai";
 import { Bot } from "grammy";
 import { z } from "zod";
@@ -9,6 +10,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 const app = express();
+app.set("trust proxy", 1);
 const port = Number(process.env.PORT ?? 3000);
 const model = process.env.OPENAI_MODEL || "gpt-6.3-astra";
 const apiKey = process.env.OPENAI_API_KEY;
@@ -17,6 +19,7 @@ const openai = apiKey ? new OpenAI({ apiKey }) : null;
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: process.env.CORS_ORIGIN?.split(",") ?? true }));
 app.use(express.json({ limit: "1mb" }));
+app.use("/api/chat", rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: "draft-8", legacyHeaders: false }));
 
 const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
