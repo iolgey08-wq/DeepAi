@@ -122,15 +122,16 @@ const telegramToken = process.env.TELEGRAM_BOT_TOKEN;
 const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
 if (telegramToken) {
   const bot = new Bot(telegramToken);
-  const telegramHistory = new Map<number, Array<{ role: "user" | "assistant"; content: string }>>();
+  const telegramHistory = new Map<string, Array<{ role: "user" | "assistant"; content: string }>>();
   bot.on("message:text", async (ctx) => {
     const text = ctx.message.text.trim();
+    const historyKey = String(ctx.chat.id) + ":" + String(ctx.from?.id ?? ctx.chat.id);
     if (text.startsWith("/help")) {
       await ctx.reply("Я умею отвечать на вопросы и помогать с задачами. Команда /reset очищает контекст диалога.");
       return;
     }
     if (text.startsWith("/reset")) {
-      telegramHistory.delete(ctx.chat.id);
+      telegramHistory.delete(historyKey);
       await ctx.reply("История диалога очищена. Начнём заново!");
       return;
     }
@@ -140,11 +141,11 @@ if (telegramToken) {
     }
     await ctx.replyWithChatAction("typing");
     try {
-      const history = telegramHistory.get(ctx.chat.id) ?? [];
+      const history = telegramHistory.get(historyKey) ?? [];
       history.push({ role: "user", content: text });
       const reply = await generateReply(history.slice(-20));
       history.push({ role: "assistant", content: reply });
-      telegramHistory.set(ctx.chat.id, history.slice(-20));
+      telegramHistory.set(historyKey, history.slice(-20));
       for (let offset = 0; offset < reply.length; offset += 4000) {
         await ctx.reply(reply.slice(offset, offset + 4000));
       }
