@@ -72,6 +72,10 @@ if (telegramToken) {
   const telegramHistory = new Map<number, Array<{ role: "user" | "assistant"; content: string }>>();
   bot.on("message:text", async (ctx) => {
     const text = ctx.message.text.trim();
+    if (text.startsWith("/help")) {
+      await ctx.reply("Я умею отвечать на вопросы и помогать с задачами. Команда /reset очищает контекст диалога.");
+      return;
+    }
     if (text.startsWith("/reset")) {
       telegramHistory.delete(ctx.chat.id);
       await ctx.reply("История диалога очищена. Начнём заново!");
