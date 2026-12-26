@@ -20,7 +20,7 @@ function isMessage(value: unknown): value is Message {
 function isImportMessage(value: unknown): value is Message {
   if (!isMessage(value)) return false;
   const candidate = value as unknown as Record<string, unknown>;
-  if (candidate.content.length > 20000) return false;
+  if (typeof candidate.content !== "string" || candidate.content.length > 20000) return false;
   if (candidate.images !== undefined && (!Array.isArray(candidate.images) || candidate.images.length > 4 || candidate.images.some((item) => typeof item !== "string" || item.length > 5_600_000 || !/^data:image\/(?:png|jpeg|webp);base64,/.test(item)))) return false;
   if (candidate.files !== undefined && (!Array.isArray(candidate.files) || candidate.files.length > 2 || candidate.files.some((item) => {
     if (!item || typeof item !== "object") return true;
