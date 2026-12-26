@@ -92,7 +92,7 @@ function isAuthenticated(req: express.Request) {
 
 function getOwnerId(req: express.Request) {
   const cookie = req.headers.cookie ?? "";
-  const match = cookie.match(/(?:^|;\\s*)deepai_owner=([^;]+)/);
+  const match = cookie.match(/(?:^|;\s*)deepai_owner=([^;]+)/);
   return verifyOwnerToken(match?.[1] ?? "", sessionSecret);
 }
 
