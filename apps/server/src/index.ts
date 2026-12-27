@@ -807,7 +807,6 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   const selectedModel = model;
   if (parsed.data.webSearch || parsed.data.codeInterpreter) return res.status(501).json({ error: "Инструменты временно отключены в Qwen-only версии." });
   if (parsed.data.messages.some((m) => m.files?.length || m.audio || m.video)) return res.status(501).json({ error: "Пока поддерживаются текст и изображения. Файлы, аудио и видео временно отключены." });
-  const requestTools = getAssistantTools(parsed.data.webSearch === true, parsed.data.codeInterpreter === true);
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
   const fittedContext = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
@@ -826,7 +825,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     if (!res.writableEnded) abortController.abort();
   });
   try {
-    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal, selectedModel, requestTools);
+    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal, selectedModel);
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens, estimatedInput, reservation.outputTokens);
     res.json({ reply: result.text, model: selectedModel, incomplete: result.incomplete, incompleteReason: result.incompleteReason, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
