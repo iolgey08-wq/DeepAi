@@ -3,7 +3,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
-import OpenAI, { toFile } from "openai";
+import OpenAI from "openai";
 import { Bot } from "grammy";
 import { z } from "zod";
 import { existsSync } from "node:fs";
@@ -11,7 +11,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fitConversationToInputBudget, toResponsesInput, getAssistantInstructions, getAssistantTools } from "./assistant-engine.js";
+import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fitConversationToInputBudget, getAssistantInstructions } from "./assistant-engine.js";
 import { BoundedCache } from "./bounded-cache.js";
 import { ConcurrencyGate } from "./concurrency-gate.js";
 import { createOwnerToken, createSessionToken, verifyOwnerToken, verifySessionToken } from "./session-security.js";
@@ -35,10 +35,6 @@ const providerTimeoutMs = positiveInt(process.env.QWEN_TIMEOUT_MS, 120_000);
 const providerMaxRetries = nonNegativeInt(process.env.QWEN_MAX_RETRIES, 1);
 const qwen = qwenApiKey ? new OpenAI({ apiKey: qwenApiKey, baseURL: qwenBaseUrl, timeout: providerTimeoutMs, maxRetries: providerMaxRetries }) : null;
 const reasoningEffort = "high";
-const openaiTimeoutMs = providerTimeoutMs;
-const openaiMaxRetries = providerMaxRetries;
-const openai = null;
-const imageOpenAI = null;
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
 const accountAuthEnabled = Boolean(process.env.DATABASE_URL);
 const adminUnlockCode = process.env.ADMIN_UNLOCK_CODE;
@@ -836,7 +832,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   } catch (error) {
     logRequestError("chat.request", error, res.locals.requestId);
     const message = error instanceof Error ? error.message : "Unknown server error";
-    res.status(503).json({ requestId: res.locals.requestId, error: message.includes("OPENAI_API_KEY") ? message : "Сервис ИИ временно недоступен" });
+    res.status(503).json({ requestId: res.locals.requestId, error: message.includes("QWEN_API_KEY") ? message : "Сервис ИИ временно недоступен" });
   } finally {
     reservation.release();
   }
