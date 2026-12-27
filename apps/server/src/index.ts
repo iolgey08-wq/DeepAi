@@ -846,22 +846,22 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   res.once("close", () => { if (!res.writableEnded) controller.abort(); });
   res.status(200).setHeader("Content-Type", "text/event-stream; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, no-transform"); res.setHeader("Connection", "keep-alive"); res.setHeader("X-Accel-Buffering", "no"); res.flushHeaders();
-  const heartbeat = setInterval(() => { if (!res.destroyed) res.write(": keep-alive\\n\\n"); }, 15000); heartbeat.unref();
-  if (fitted.droppedMessages) res.write(`data: ${JSON.stringify({ contextTruncated: true, droppedMessages: fitted.droppedMessages })}\\n\\n`);
+  const heartbeat = setInterval(() => { if (!res.destroyed) res.write(": keep-alive\n\n"); }, 15000); heartbeat.unref();
+  if (fitted.droppedMessages) res.write(`data: ${JSON.stringify({ contextTruncated: true, droppedMessages: fitted.droppedMessages })}\n\n`);
   try {
     const stream = await qwen.chat.completions.create({ model, messages: toQwenMessages(fitted.messages), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true } }, { signal: controller.signal });
     let inputTokens: number | undefined, outputTokens: number | undefined;
     for await (const chunk of stream) {
       if (res.destroyed) break;
       const delta = chunk.choices[0]?.delta?.content;
-      if (typeof delta === "string" && delta) res.write(`data: ${JSON.stringify({ delta })}\\n\\n`);
+      if (typeof delta === "string" && delta) res.write(`data: ${JSON.stringify({ delta })}\n\n`);
       if (chunk.usage) { inputTokens = chunk.usage.prompt_tokens; outputTokens = chunk.usage.completion_tokens; }
     }
     trackModelUsage(req, inputTokens, outputTokens, estimated, reservation.outputTokens);
-    if (!res.destroyed) { res.write(`data: ${JSON.stringify({ done: true, model })}\\n\\n`); res.end(); }
+    if (!res.destroyed) { res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`); res.end(); }
   } catch (error) {
     logRequestError("chat.stream", error, res.locals.requestId);
-    if (!res.destroyed) { res.write(`data: ${JSON.stringify({ error: "Сервис Qwen временно недоступен. Проверьте API-ключ, адрес и доступность модели." })}\\n\\n`); res.end(); }
+    if (!res.destroyed) { res.write(`data: ${JSON.stringify({ error: "Сервис Qwen временно недоступен. Проверьте API-ключ, адрес и доступность модели." })}\n\n`); res.end(); }
   } finally { clearInterval(heartbeat); reservation.release(); }
 });
 
