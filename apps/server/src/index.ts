@@ -28,20 +28,17 @@ app.use((_req, res, next) => {
   next();
 });
 const port = Number(process.env.PORT ?? 3000);
-const model = "gpt-6.3-astra";
-const reasoningEffort = z.enum(["low", "medium", "high", "xhigh", "max"]).catch("high").parse(process.env.OPENAI_REASONING_EFFORT);
-const apiKey = process.env.OPENAI_API_KEY;
-const openaiTimeoutMs = positiveInt(process.env.OPENAI_TIMEOUT_MS, 180_000);
-const openaiMaxRetries = nonNegativeInt(process.env.OPENAI_MAX_RETRIES, 2);
-const openai = apiKey ? new OpenAI({ apiKey, timeout: openaiTimeoutMs, maxRetries: openaiMaxRetries }) : null;
-const imageApiKey = process.env.IMAGE_GENERATION_API_KEY || apiKey;
-const imageBaseUrl = process.env.IMAGE_GENERATION_BASE_URL?.trim();
-const imageOpenAI = imageApiKey ? new OpenAI({
-  apiKey: imageApiKey,
-  timeout: openaiTimeoutMs,
-  maxRetries: openaiMaxRetries,
-  ...(imageBaseUrl ? { baseURL: imageBaseUrl } : {})
-}) : null;
+const model = process.env.QWEN_MODEL?.trim() || "qwen4-35b-a3b-uncensored";
+const qwenBaseUrl = (process.env.QWEN_BASE_URL?.trim() || "https://77-91-100-31.sslip.io/v1").replace(/\/+$/, "");
+const qwenApiKey = process.env.QWEN_API_KEY;
+const providerTimeoutMs = positiveInt(process.env.QWEN_TIMEOUT_MS, 120_000);
+const providerMaxRetries = nonNegativeInt(process.env.QWEN_MAX_RETRIES, 1);
+const qwen = qwenApiKey ? new OpenAI({ apiKey: qwenApiKey, baseURL: qwenBaseUrl, timeout: providerTimeoutMs, maxRetries: providerMaxRetries }) : null;
+const reasoningEffort = "high";
+const openaiTimeoutMs = providerTimeoutMs;
+const openaiMaxRetries = providerMaxRetries;
+const openai = null;
+const imageOpenAI = null;
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
 const accountAuthEnabled = Boolean(process.env.DATABASE_URL);
 const adminUnlockCode = process.env.ADMIN_UNLOCK_CODE;
@@ -733,8 +730,9 @@ app.get("/api/health", async (_req, res) => {
     service: "deepai-api",
     model,
     limits: { ...limits, window: "1 minute / UTC day", scope: "web per IP; Telegram per bot instance; in-memory counters" },
-    openaiConfigured: Boolean(openai),
-    openaiRequest: { timeoutMs: openaiTimeoutMs, maxRetries: openaiMaxRetries },
+    qwenConfigured: Boolean(qwen),
+    provider: "qwen-openai-compatible",
+    providerRequest: { baseUrl: qwenBaseUrl, timeoutMs: providerTimeoutMs, maxRetries: providerMaxRetries },
     telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
     persistentStorage: await databaseReady
   });
@@ -742,101 +740,26 @@ app.get("/api/health", async (_req, res) => {
 
 const diagnosticsLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false });
 app.get("/api/diagnostics/model", requireAccess, diagnosticsLimiter, async (_req, res) => {
-  if (!openai) {
-    return res.status(503).json({
-      ready: false,
-      stage: "configuration",
-      model,
-      error: "OPENAI_API_KEY is not configured"
-    });
-  }
+  if (!qwen) return res.status(503).json({ ready: false, stage: "configuration", model, error: "QWEN_API_KEY is not configured" });
   try {
-    const modelInfo = await openai.models.retrieve(model);
-    return res.json({
-      ready: true,
-      stage: "model-access",
-      model: modelInfo.id,
-      reasoningEffort,
-      inferenceTested: false,
-      note: "Model access was checked without generating a response or consuming output tokens."
-    });
-  } catch (error) {
-    const status = typeof error === "object" && error !== null && "status" in error
-      ? Number((error as { status?: unknown }).status)
-      : 0;
-    return res.status(502).json({
-      ready: false,
-      stage: "model-access",
-      model,
-      error: status === 401 ? "The API key is invalid or unauthorized."
-        : status === 404 ? "The configured model is not available to this API project."
-          : "The model access check failed. Verify the API key, project permissions, and network."
-    });
-  }
-});
-
-const inferenceDiagnosticsLimiter = rateLimit({ windowMs: 5 * 60_000, limit: 1, standardHeaders: "draft-8", legacyHeaders: false });
-app.post("/api/diagnostics/inference", requireAccess, inferenceDiagnosticsLimiter, trackRequestUsage, limitConcurrentGenerations, async (req, res) => {
-  if (!openai) {
-    return res.status(503).json({ ready: false, inferenceTested: false, error: "OPENAI_API_KEY is not configured" });
-  }
-  const diagnosticMessages = [{ role: "user" as const, content: "Reply with exactly: OK" }];
-  const estimatedInput = estimateInputTokens(diagnosticMessages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
-  const usage = getUsage(req);
-  const reservation = reserveDailyTokenBudget(usage, {
-    estimatedInput,
-    dailyInputLimit: limits.dailyInputTokens,
-    dailyOutputLimit: limits.dailyOutputTokens,
-    requestOutputLimit: 64
-  });
-  if (!reservation) return res.status(429).json({ ready: false, inferenceTested: false, error: "Daily token budget is exhausted" });
-  try {
-    const response = await openai.responses.create({
-      model,
-      reasoning: { effort: "low" },
-      instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
-      input: diagnosticMessages,
-      tools: [],
-      max_output_tokens: reservation.outputTokens
-    });
-    trackModelUsage(req, response.usage?.input_tokens, response.usage?.output_tokens, estimatedInput, reservation.outputTokens);
-    return res.json({
-      ready: response.status === "completed" && Boolean(response.output_text?.trim()),
-      inferenceTested: true,
-      model,
-      reply: response.output_text?.trim() ?? "",
-      usage: response.usage
-    });
+    const response = await qwen.chat.completions.create({ model, messages: [{ role: "user", content: "Ответь одним словом: готово." }], max_tokens: 32 });
+    const reply = response.choices[0]?.message?.content;
+    return res.json({ ready: typeof reply === "string" && Boolean(reply.trim()), inferenceTested: true, model, reply: typeof reply === "string" ? reply.trim() : "", usage: response.usage });
   } catch (error) {
     logRequestError("diagnostics.inference", error, res.locals.requestId);
-    return res.status(502).json({ ready: false, inferenceTested: false, requestId: res.locals.requestId, error: "The model inference test failed. Check API key, project access, and model availability." });
-  } finally {
-    reservation.release();
+    return res.status(502).json({ ready: false, inferenceTested: true, requestId: res.locals.requestId, error: "Qwen API request failed. Check key, base URL, model access and provider balance." });
   }
 });
 
 
 const imageGenerationLimiter = rateLimit({ windowMs: 5 * 60_000, limit: 3, standardHeaders: "draft-8", legacyHeaders: false });
-app.post("/api/images/generate", requireAccess, imageGenerationLimiter, express.json({ limit: "32kb" }), async (req, res) => {
-  const parsedPrompt = imageGenerationSchema.safeParse(req.body);
-  if (!parsedPrompt.success) return res.status(400).json({ error: "Опишите изображение (от 1 до 4000 символов)." });
-  const prompt = parsedPrompt.data.prompt;
-  if (!imageOpenAI) return res.status(503).json({ error: "Настройте IMAGE_GENERATION_API_KEY или OPENAI_API_KEY на сервере." });
-  try {
-    const result = await imageOpenAI.images.generate({ model: "gpt-image-1", prompt, size: "1024x1024" });
-    const encoded = result.data?.[0]?.b64_json;
-    if (!encoded) return res.status(502).json({ error: "Сервис генерации не вернул изображение." });
-    return res.json({ image: "data:image/png;base64," + encoded });
-  } catch (error) {
-    logRequestError("images.generate", error, res.locals.requestId);
-    return res.status(502).json({ error: "Не удалось создать изображение. Проверьте доступ API к модели генерации и попробуйте ещё раз." });
-  }
-});
+app.post("/api/images/generate", requireAccess, imageGenerationLimiter, express.json({ limit: "32kb" }), (_req, res) => res.status(503).json({ error: "Генерация изображений временно отключена в Qwen-only версии." }));
+
 
 app.get("/api/capabilities", requireAccess, (_req, res) => {
   res.json({
     model,
-    models: [{ id: model, label: "Astra 6.3", active: true }],
+    models: [{ id: model, label: "Qwen", active: true }],
     reasoningEffort,
     streaming: true,
     context: { maxEstimatedInputTokens: limits.inputTokens, automaticallyDropsOldestMessages: true },
@@ -848,85 +771,46 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
       video: { enabled: process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING === "true", mimeTypes: ["video/mp4"], maxPerRequest: 1, maxBytesEach: 12 * 1024 * 1024 }
     },
     tools: {
-      webSearch: process.env.DEEPAI_ENABLE_WEB_SEARCH === "true",
-      codeInterpreter: process.env.DEEPAI_ENABLE_CODE_INTERPRETER === "true",
+      webSearch: false,
+      codeInterpreter: false,
       videoUnderstanding: process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING === "true"
     },
     limits,
-    provider: { timeoutMs: openaiTimeoutMs, maxRetries: openaiMaxRetries }
+    provider: { name: "Qwen", baseUrl: qwenBaseUrl, timeoutMs: providerTimeoutMs, maxRetries: providerMaxRetries }
   });
 });
 
 type AssistantRequestMessage = ChatMessage;
 
-async function prepareResponsesInput(messages: AssistantRequestMessage[], signal?: AbortSignal) {
-  if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
-  const videoFileIds: Array<string | undefined> = new Array(messages.length);
-  const uploadedIds: string[] = [];
-  const cleanup = async () => {
-    await Promise.all(uploadedIds.map(async (id) => {
-      try {
-        await openai.files.delete(id);
-      } catch (error) {
-        logRequestError("video_file.cleanup", error, "system", "warn");
-      }
-    }));
-  };
-  try {
-    for (let index = 0; index < messages.length; index += 1) {
-      const video = messages[index].video;
-      if (!video) continue;
-      if (process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") {
-        throw new Error("Video understanding is disabled");
-      }
-      const base64 = video.data.slice(video.data.indexOf(",") + 1);
-      const uploaded = await openai.files.create({
-        file: await toFile(Buffer.from(base64, "base64"), video.filename, { type: "video/mp4" }),
-        purpose: "user_data"
-      }, { signal });
-      videoFileIds[index] = uploaded.id;
-      uploadedIds.push(uploaded.id);
-    }
-    return { input: toResponsesInput(messages, videoFileIds), cleanup };
-  } catch (error) {
-    await cleanup();
-    throw error;
+function toQwenMessages(messages: AssistantRequestMessage[]) {
+  const result: Array<{ role: "system" | "user" | "assistant"; content: any }> = [
+    { role: "system", content: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) }
+  ];
+  for (const message of messages) {
+    if (message.files?.length || message.audio || message.video) throw new Error("QWEN_ATTACHMENT_UNSUPPORTED");
+    if (message.images?.length) {
+      if (message.role !== "user") throw new Error("Attachments are only supported on user messages");
+      result.push({ role: "user", content: [
+        ...(message.content ? [{ type: "text", text: message.content }] : []),
+        ...message.images.map((url) => ({ type: "image_url", image_url: { url } }))
+      ] });
+    } else result.push({ role: message.role, content: message.content });
   }
+  return result;
 }
-
-async function generateReply(messages: Array<{ role: "user" | "assistant"; content: string; images?: string[]; files?: Array<{ filename: string; data: string }>; audio?: { data: string; sampleRate?: number }; video?: { filename: string; data: string } }>, maxOutputTokens = limits.outputTokens, signal?: AbortSignal, selectedModel = model, tools = getAssistantTools()) {
-  if (!inputWithinLimit(messages)) throw new Error(`Input exceeds the configured limit of ${limits.inputTokens} estimated tokens`);
-  if (!openai) throw new Error("OPENAI_API_KEY is not configured on the server");
-  const prepared = await prepareResponsesInput(messages, signal);
-  try {
-    const response = await openai.responses.create({
-      model: selectedModel,
-      reasoning: { effort: reasoningEffort },
-      instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
-      input: prepared.input,
-      tools: getAssistantTools(),
-      max_output_tokens: maxOutputTokens
-    }, { signal });
-    if (response.status === "failed" || response.status === "cancelled") {
-      throw new Error("The model response did not complete successfully");
-    }
-    return {
-      text: response.output_text?.trim() || "Не удалось получить текстовый ответ. Попробуйте ещё раз.",
-      usage: response.usage,
-      incomplete: response.status === "incomplete",
-      incompleteReason: response.incomplete_details?.reason
-    };
-  } finally {
-    await prepared.cleanup();
-  }
+async function generateReply(messages: AssistantRequestMessage[], maxOutputTokens = limits.outputTokens, signal?: AbortSignal, selectedModel = model) {
+  if (!qwen) throw new Error("QWEN_API_KEY is not configured on the server");
+  const completion = await qwen.chat.completions.create({ model: selectedModel, messages: toQwenMessages(messages), max_tokens: maxOutputTokens }, { signal });
+  const content = completion.choices[0]?.message?.content;
+  const text = typeof content === "string" ? content.trim() : Array.isArray(content) ? content.map((p: any) => p.type === "text" ? p.text : "").join("").trim() : "";
+  return { text: text || "Модель не вернула текстовый ответ. Попробуйте ещё раз.", usage: completion.usage ? { input_tokens: completion.usage.prompt_tokens, output_tokens: completion.usage.completion_tokens } : undefined, incomplete: completion.choices[0]?.finish_reason === "length", incompleteReason: completion.choices[0]?.finish_reason === "length" ? "max_output_tokens" : undefined };
 }
-
 app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
   const selectedModel = model;
-  if (parsed.data.webSearch && process.env.DEEPAI_ENABLE_WEB_SEARCH !== "true") return res.status(403).json({ error: "Поиск в интернете не включён на сервере" });
-  if (parsed.data.codeInterpreter && process.env.DEEPAI_ENABLE_CODE_INTERPRETER !== "true") return res.status(403).json({ error: "Интерпретатор кода не включён на сервере" });
+  if (parsed.data.webSearch || parsed.data.codeInterpreter) return res.status(501).json({ error: "Инструменты временно отключены в Qwen-only версии." });
+  if (parsed.data.messages.some((m) => m.files?.length || m.audio || m.video)) return res.status(501).json({ error: "Пока поддерживаются текст и изображения. Файлы, аудио и видео временно отключены." });
   const requestTools = getAssistantTools(parsed.data.webSearch === true, parsed.data.codeInterpreter === true);
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
   const fittedContext = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
@@ -961,87 +845,36 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
 app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
-  const selectedModel = model;
-  if (parsed.data.webSearch && process.env.DEEPAI_ENABLE_WEB_SEARCH !== "true") return res.status(403).json({ error: "Поиск в интернете не включён на сервере" });
-  if (parsed.data.codeInterpreter && process.env.DEEPAI_ENABLE_CODE_INTERPRETER !== "true") return res.status(403).json({ error: "Интерпретатор кода не включён на сервере" });
-  const requestTools = getAssistantTools(parsed.data.webSearch === true, parsed.data.codeInterpreter === true);
-  if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
-  const fittedContext = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
-  if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
-  const requestMessages = fittedContext.messages;
-  const usage = getUsage(req);
-  const estimatedInput = estimateInputTokens(requestMessages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
-  if (!openai) return res.status(503).json({ error: "OPENAI_API_KEY is not configured on the server" });
-  const reservation = reserveDailyTokenBudget(usage, {
-    estimatedInput,
-    dailyInputLimit: limits.dailyInputTokens,
-    dailyOutputLimit: limits.dailyOutputTokens,
-    requestOutputLimit: limits.outputTokens
-  });
+  if (!qwen) return res.status(503).json({ error: "QWEN_API_KEY is not configured on the server" });
+  if (parsed.data.webSearch || parsed.data.codeInterpreter || parsed.data.messages.some((m) => m.files?.length || m.audio || m.video)) return res.status(501).json({ error: "В Qwen-only версии пока доступны текстовые сообщения и изображения; инструменты и другие вложения отключены." });
+  const fitted = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  if (!fitted) return res.status(413).json({ error: "Последнее сообщение превышает лимит контекста." });
+  const estimated = estimateInputTokens(fitted.messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  const reservation = reserveDailyTokenBudget(getUsage(req), { estimatedInput: estimated, dailyInputLimit: limits.dailyInputTokens, dailyOutputLimit: limits.dailyOutputTokens, requestOutputLimit: limits.outputTokens });
   if (!reservation) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
-  const abortController = new AbortController();
-  res.on("close", () => abortController.abort());
-  let prepared: Awaited<ReturnType<typeof prepareResponsesInput>>;
+  const controller = new AbortController();
+  res.once("close", () => { if (!res.writableEnded) controller.abort(); });
+  res.status(200).setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform"); res.setHeader("Connection", "keep-alive"); res.setHeader("X-Accel-Buffering", "no"); res.flushHeaders();
+  const heartbeat = setInterval(() => { if (!res.destroyed) res.write(": keep-alive\\n\\n"); }, 15000); heartbeat.unref();
+  if (fitted.droppedMessages) res.write(`data: ${JSON.stringify({ contextTruncated: true, droppedMessages: fitted.droppedMessages })}\\n\\n`);
   try {
-    prepared = await prepareResponsesInput(requestMessages, abortController.signal);
-  } catch (error) {
-    reservation.release();
-    logRequestError("chat.prepare_attachments", error, res.locals.requestId);
-    return res.status(503).json({ error: "Не удалось подготовить вложение для анализа" });
-  }
-
-  res.status(200);
-  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-  res.setHeader("Cache-Control", "no-cache, no-transform");
-  res.setHeader("Connection", "keep-alive");
-  res.setHeader("X-Accel-Buffering", "no");
-  res.flushHeaders();
-  const heartbeat = setInterval(() => {
-    if (!res.destroyed) res.write(": keep-alive\n\n");
-  }, 15_000);
-  heartbeat.unref();
-  if (fittedContext.droppedMessages > 0) {
-    res.write(`data: ${JSON.stringify({ contextTruncated: true, droppedMessages: fittedContext.droppedMessages })}\n\n`);
-  }
-
-  try {
-    const stream = await openai.responses.create({
-      model: selectedModel,
-      reasoning: { effort: reasoningEffort },
-      instructions: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT),
-      input: prepared.input,
-      tools: requestTools,
-      max_output_tokens: reservation.outputTokens,
-      stream: true
-    }, { signal: abortController.signal });
-    for await (const event of stream) {
+    const stream = await qwen.chat.completions.create({ model, messages: toQwenMessages(fitted.messages), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true } }, { signal: controller.signal });
+    let inputTokens: number | undefined, outputTokens: number | undefined;
+    for await (const chunk of stream) {
       if (res.destroyed) break;
-      if (event.type === "response.output_text.delta") {
-        res.write(`data: ${JSON.stringify({ delta: event.delta })}\n\n`);
-      } else if (event.type === "response.completed") {
-        trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens, estimatedInput, reservation.outputTokens);
-        res.write(`data: ${JSON.stringify({ done: true, model: selectedModel })}\n\n`);
-      } else if (event.type === "response.incomplete") {
-        trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens, estimatedInput, reservation.outputTokens);
-        res.write(`data: ${JSON.stringify({ error: event.response.incomplete_details?.reason === "max_output_tokens" ? "Ответ достиг лимита выходных токенов. Увеличьте MAX_OUTPUT_TOKENS или сократите запрос." : "Модель завершила ответ не полностью." })}\n\n`);
-      } else if (event.type === "response.failed") {
-        trackModelUsage(req, event.response.usage?.input_tokens, event.response.usage?.output_tokens, estimatedInput, reservation.outputTokens);
-        res.write(`data: ${JSON.stringify({ error: "Модель не смогла завершить ответ" })}\n\n`);
-      }
+      const delta = chunk.choices[0]?.delta?.content;
+      if (typeof delta === "string" && delta) res.write(`data: ${JSON.stringify({ delta })}\\n\\n`);
+      if (chunk.usage) { inputTokens = chunk.usage.prompt_tokens; outputTokens = chunk.usage.completion_tokens; }
     }
-    if (!res.destroyed) res.end();
+    trackModelUsage(req, inputTokens, outputTokens, estimated, reservation.outputTokens);
+    if (!res.destroyed) { res.write(`data: ${JSON.stringify({ done: true, model })}\\n\\n`); res.end(); }
   } catch (error) {
     logRequestError("chat.stream", error, res.locals.requestId);
-    if (!res.destroyed) {
-      res.write(`data: ${JSON.stringify({ error: "Сервис ИИ временно недоступен" })}\n\n`);
-      res.end();
-    }
-  } finally {
-    clearInterval(heartbeat);
-    await prepared.cleanup();
-    reservation.release();
-  }
+    if (!res.destroyed) { res.write(`data: ${JSON.stringify({ error: "Сервис Qwen временно недоступен. Проверьте API-ключ, адрес и доступность модели." })}\\n\\n`); res.end(); }
+  } finally { clearInterval(heartbeat); reservation.release(); }
 });
+
 
 const telegramToken = process.env.TELEGRAM_BOT_TOKEN;
 const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
@@ -1076,7 +909,7 @@ if (telegramToken) {
       return;
     }
     if (!text || text.startsWith("/start")) {
-      await ctx.reply("Привет! Я DeepAi на базе GPT-6.3 Astra. Напиши свой вопрос.");
+      await ctx.reply("Привет! Я DeepAi на базе Qwen. Напиши свой вопрос.");
       return;
     }
     const quota = getTelegramQuota(historyKey);
@@ -1192,7 +1025,7 @@ app.use((error: unknown, _req: express.Request, res: express.Response, next: exp
 });
 
 const server = app.listen(port, "0.0.0.0", () => {
-  console.log(`DeepAi server listening on port ${port}; model=${model}`);
+  console.log(`DeepAi server listening on port ${port}; provider=Qwen; model=${model}; configured=${Boolean(qwen)}`);
 });
 
 let shutdownStarted = false;
