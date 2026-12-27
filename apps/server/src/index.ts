@@ -793,7 +793,7 @@ async function generateReply(messages: AssistantRequestMessage[], maxOutputToken
   if (!qwen) throw new Error("QWEN_API_KEY is not configured on the server");
   const completion = await qwen.chat.completions.create({ model: selectedModel, messages: toQwenMessages(messages), max_tokens: maxOutputTokens }, { signal });
   const content = completion.choices[0]?.message?.content;
-  const text = typeof content === "string" ? content.trim() : Array.isArray(content) ? content.map((p: any) => p.type === "text" ? p.text : "").join("").trim() : "";
+  const text = typeof content === "string" ? content.trim() : "";
   return { text: text || "Модель не вернула текстовый ответ. Попробуйте ещё раз.", usage: completion.usage ? { input_tokens: completion.usage.prompt_tokens, output_tokens: completion.usage.completion_tokens } : undefined, incomplete: completion.choices[0]?.finish_reason === "length", incompleteReason: completion.choices[0]?.finish_reason === "length" ? "max_output_tokens" : undefined };
 }
 app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
