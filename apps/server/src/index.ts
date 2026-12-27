@@ -761,9 +761,9 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
     context: { maxEstimatedInputTokens: limits.inputTokens, automaticallyDropsOldestMessages: true },
     attachments: {
       maxTotalDecodedBytesPerRequest: 32 * 1024 * 1024,
-      images: { enabled: true, mimeTypes: ["image/png", "image/jpeg", "image/webp"], maxPerMessage: 4, maxBytesEach: 4 * 1024 * 1024 },
-      files: { enabled: true, mimeTypes: ["application/pdf", "text/plain"], extensions: ["pdf", "txt"], maxPerMessage: 2, maxBytesEach: 4 * 1024 * 1024 },
-      audio: { enabled: true, mimeTypes: ["audio/mpeg", "audio/mp4", "audio/wav", "audio/webm", "audio/ogg", "audio/pcm"], maxPerMessage: 1, maxBytesEach: 16 * 1024 * 1024 },
+      images: { enabled: false, mimeTypes: [], maxPerMessage: 0, maxBytesEach: 0 },
+      files: { enabled: false, mimeTypes: [], extensions: [], maxPerMessage: 0, maxBytesEach: 0 },
+      audio: { enabled: false, mimeTypes: [], maxPerMessage: 0, maxBytesEach: 0 },
       video: { enabled: process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING === "true", mimeTypes: ["video/mp4"], maxPerRequest: 1, maxBytesEach: 12 * 1024 * 1024 }
     },
     tools: {
@@ -784,13 +784,8 @@ function toQwenMessages(messages: AssistantRequestMessage[]) {
   ];
   for (const message of messages) {
     if (message.files?.length || message.audio || message.video) throw new Error("QWEN_ATTACHMENT_UNSUPPORTED");
-    if (message.images?.length) {
-      if (message.role !== "user") throw new Error("Attachments are only supported on user messages");
-      result.push({ role: "user", content: [
-        ...(message.content ? [{ type: "text", text: message.content }] : []),
-        ...message.images.map((url) => ({ type: "image_url", image_url: { url } }))
-      ] });
-    } else result.push({ role: message.role, content: message.content });
+    if (message.images?.length) throw new Error("QWEN_IMAGE_UNSUPPORTED");
+    result.push({ role: message.role, content: message.content });
   }
   return result;
 }
@@ -841,7 +836,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
   if (!qwen) return res.status(503).json({ error: "QWEN_API_KEY is not configured on the server" });
-  if (parsed.data.webSearch || parsed.data.codeInterpreter || parsed.data.messages.some((m) => m.files?.length || m.audio || m.video)) return res.status(501).json({ error: "В Qwen-only версии пока доступны текстовые сообщения и изображения; инструменты и другие вложения отключены." });
+  if (parsed.data.webSearch || parsed.data.codeInterpreter || parsed.data.messages.some((m) => m.files?.length || m.images?.length || m.audio || m.video)) return res.status(501).json({ error: "В Qwen-only версии пока доступны только текстовые сообщения; инструменты и вложения отключены." });
   const fitted = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fitted) return res.status(413).json({ error: "Последнее сообщение превышает лимит контекста." });
   const estimated = estimateInputTokens(fitted.messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
