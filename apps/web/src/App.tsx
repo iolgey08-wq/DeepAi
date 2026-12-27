@@ -441,7 +441,7 @@ export default function App() {
       const response = await fetch("/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
-        body: JSON.stringify({ messages: next.slice(-60), ...(webSearchEnabled ? { webSearch: true } : {}), ...(codeInterpreterEnabled ? { codeInterpreter: true } : {}) }),
+        body: JSON.stringify({ messages: next.slice(-60).filter((message) => message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length) || Boolean(message.audio) || Boolean(message.video)), ...(webSearchEnabled ? { webSearch: true } : {}), ...(codeInterpreterEnabled ? { codeInterpreter: true } : {}) }),
         signal: controller.signal
       });
       if (!response.ok) {
