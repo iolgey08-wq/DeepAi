@@ -355,7 +355,7 @@ app.get("/api/admin/overview", requireAdmin, (_req, res) => {
   res.json({
     model,
     reasoningEffort,
-    service: { apiConfigured: Boolean(openai), databaseConfigured: Boolean(database), telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN) },
+    service: { apiConfigured: Boolean(qwen), databaseConfigured: Boolean(database), telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN) },
     limits: {
       requestsPerMinute: limits.perMinute,
       requestsPerDay: limits.perDay,
