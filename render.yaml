@@ -15,24 +15,26 @@ services:
         value: production
       - key: SESSION_SECRET
         generateValue: true
-      - key: OPENAI_API_KEY
+      - key: QWEN_API_KEY
         sync: false
+      - key: QWEN_BASE_URL
+        value: https://77-91-100-31.sslip.io/v1
+      - key: QWEN_MODEL
+        value: qwen4-35b-a3b-uncensored
+      - key: QWEN_TIMEOUT_MS
+        value: "120000"
+      - key: QWEN_MAX_RETRIES
+        value: "1"
       - key: ADMIN_UNLOCK_CODE
         sync: false
-      - key: OPENAI_REASONING_EFFORT
-        value: high
-      - key: OPENAI_TIMEOUT_MS
-        value: "180000"
-      - key: OPENAI_MAX_RETRIES
-        value: "2"
       - key: MAX_GLOBAL_CONCURRENT_GENERATIONS
         value: "5"
       - key: CONVERSATION_RETENTION_DAYS
         value: "90"
       - key: DEEPAI_ENABLE_WEB_SEARCH
-        value: "true"
+        value: "false"
       - key: DEEPAI_ENABLE_CODE_INTERPRETER
-        value: "true"
+        value: "false"
       - key: DEEPAI_ENABLE_VIDEO_UNDERSTANDING
         value: "false"
       - key: DATABASE_URL
