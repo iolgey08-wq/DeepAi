@@ -353,9 +353,14 @@ export default function App() {
     }).then((data) => {
       if (cancelled) return;
       projectsPersistent.current = data.persistent === true;
-      if (data.projects?.length) setProjects(data.projects);
-      else if (projectsPersistent.current && projects.length) {
-        void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects }) })
+      const remoteProjects = data.projects ?? [];
+      const mergedProjects = [
+        ...remoteProjects,
+        ...projects.filter((localProject) => !remoteProjects.some((remoteProject) => remoteProject.id === localProject.id))
+      ];
+      if (mergedProjects.length) setProjects(mergedProjects);
+      if (projectsPersistent.current && mergedProjects.length > remoteProjects.length) {
+        void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects: mergedProjects }) })
           .then((response) => {
             if (!response.ok) throw new Error("Не удалось сохранить проекты");
             setSyncWarning((current) => current === "Не удалось синхронизировать проекты с сервером. Локальная копия сохранена." ? "" : current);
