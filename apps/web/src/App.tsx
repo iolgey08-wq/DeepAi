@@ -143,6 +143,7 @@ export default function App() {
   const historySaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const historyWriteQueue = useRef<Promise<void>>(Promise.resolve());
   const historyWriteGeneration = useRef(0);
+  const accountSyncGeneration = useRef(0);
 
   useEffect(() => {
     fetch("/api/auth/status")
@@ -154,6 +155,8 @@ export default function App() {
           // the login handler. Never hydrate account data from shared browser
           // storage before loading this account's server-side records.
           historyWriteGeneration.current += 1;
+    accountSyncGeneration.current += 1;
+          accountSyncGeneration.current += 1;
           if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
           historyLoaded.current = false;
           projectsLoaded.current = false;
@@ -437,13 +440,17 @@ export default function App() {
   }, [authChecking, authRequired, authenticated]);
   useEffect(() => {
     if (!projectsLoaded.current || !projectsPersistent.current || (authRequired && !authenticated)) return;
+    const generation = accountSyncGeneration.current;
     const timer = setTimeout(() => {
       void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects }) })
         .then((response) => {
           if (!response.ok) throw new Error("Не удалось сохранить проекты");
+          if (generation !== accountSyncGeneration.current) return;
           setSyncWarning((current) => current === "Не удалось синхронизировать проекты с сервером. Локальная копия сохранена." ? "" : current);
         })
-        .catch(() => setSyncWarning("Не удалось синхронизировать проекты с сервером. Локальная копия сохранена."));
+        .catch(() => {
+          if (generation === accountSyncGeneration.current) setSyncWarning("Не удалось синхронизировать проекты с сервером. Локальная копия сохранена.");
+        });
     }, 500);
     return () => clearTimeout(timer);
   }, [projects, authRequired, authenticated]);
@@ -793,6 +800,7 @@ export default function App() {
 
   useEffect(() => {
     if (!preferencesLoaded.current || !preferencesPersistent.current || (authRequired && !authenticated)) return;
+    const generation = accountSyncGeneration.current;
     const timer = setTimeout(() => {
       void fetch("/api/preferences", {
         method: "PUT",
@@ -800,8 +808,11 @@ export default function App() {
         body: JSON.stringify({ theme, pinnedConversationIds })
       }).then((response) => {
         if (!response.ok) throw new Error("Не удалось сохранить настройки");
+        if (generation !== accountSyncGeneration.current) return;
         setSyncWarning((current) => current === "Не удалось синхронизировать настройки с сервером. Локальные настройки сохранены." ? "" : current);
-      }).catch(() => setSyncWarning("Не удалось синхронизировать настройки с сервером. Локальные настройки сохранены."));
+      }).catch(() => {
+        if (generation === accountSyncGeneration.current) setSyncWarning("Не удалось синхронизировать настройки с сервером. Локальные настройки сохранены.");
+      });
     }, 500);
     return () => clearTimeout(timer);
   }, [theme, pinnedConversationIds, authRequired, authenticated]);
