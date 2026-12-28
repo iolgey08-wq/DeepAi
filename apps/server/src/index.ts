@@ -644,11 +644,35 @@ app.delete("/api/conversations/:id", async (req, res) => {
   if (!id.success) return res.status(400).json({ error: "Некорректный идентификатор диалога" });
   const key = webConversationKey(req, id.data, res);
   if (database && await databaseReady) {
+    let client: PoolClient;
     try {
-      await database.query("DELETE FROM deepai_conversations WHERE channel = $1 AND conversation_id = $2", ["web", key]);
+      client = await database.connect();
     } catch (error) {
+      logRequestError("web_history.delete.connect", error, res.locals.requestId);
+      return res.status(503).json({ error: "Не удалось удалить диалог из базы данных" });
+    }
+    try {
+      await client.query("BEGIN");
+      await client.query("DELETE FROM deepai_conversations WHERE channel = $1 AND conversation_id = $2", ["web", key]);
+      const ownerKey = webOwnerKey(req, res);
+      await client.query(
+        `UPDATE deepai_preferences
+         SET pinned_conversation_ids = COALESCE(
+           (SELECT jsonb_agg(pin.value)
+            FROM jsonb_array_elements_text(pinned_conversation_ids) AS pin(value)
+            WHERE pin.value <> $2),
+           '[]'::jsonb
+         ), updated_at = NOW()
+         WHERE owner_key = $1`,
+        [ownerKey, id.data]
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
       logRequestError("web_history.delete", error, res.locals.requestId);
       return res.status(503).json({ error: "Не удалось удалить диалог из базы данных" });
+    } finally {
+      client.release();
     }
   }
   deleteCachedWebHistory(key);
