@@ -458,7 +458,8 @@ function webConversationKey(req: express.Request, id: string, res: express.Respo
 }
 const preferenceSchema = z.object({ theme: z.enum(["dark", "light"]) });
 app.get("/api/preferences", async (req, res) => {
-  if (!database || !await databaseReady) return res.json({ theme: "dark", persistent: false });
+  if (!database) return res.json({ theme: "dark", persistent: false });
+  if (!await databaseReady) return res.status(503).json({ error: "Хранилище настроек временно недоступно" });
   try {
     const result = await database.query("SELECT theme FROM deepai_preferences WHERE owner_key = $1 LIMIT 1", [webOwnerKey(req, res)]);
     return res.json({ theme: result.rows[0]?.theme === "light" ? "light" : "dark", persistent: true });
@@ -468,7 +469,8 @@ app.get("/api/preferences", async (req, res) => {
   }
 });
 app.put("/api/preferences", conversationWriteLimiter, express.json({ limit: "8kb" }), async (req, res) => {
-  if (!database || !await databaseReady) return res.status(503).json({ error: "Для синхронизации настроек требуется PostgreSQL" });
+  if (!database) return res.status(503).json({ error: "Для синхронизации настроек требуется PostgreSQL" });
+  if (!await databaseReady) return res.status(503).json({ error: "Хранилище настроек временно недоступно" });
   const parsed = preferenceSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректные настройки" });
   try {
@@ -485,7 +487,8 @@ app.put("/api/preferences", conversationWriteLimiter, express.json({ limit: "8kb
 const conversationIdSchema = z.string().uuid();
 const projectSchema = z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(60), createdAt: z.number().int().positive() });
 app.get("/api/projects", async (req, res) => {
-  if (!database || !await databaseReady) return res.json({ projects: [], persistent: false });
+  if (!database) return res.json({ projects: [], persistent: false });
+  if (!await databaseReady) return res.status(503).json({ error: "Хранилище проектов временно недоступно" });
   try {
     const result = await database.query("SELECT project_id, name, created_at FROM deepai_projects WHERE owner_key = $1 ORDER BY created_at DESC LIMIT 100", [webOwnerKey(req, res)]);
     return res.json({ projects: result.rows.map((row) => ({ id: String(row.project_id), name: String(row.name), createdAt: new Date(row.created_at).getTime() })), persistent: true });
@@ -495,7 +498,8 @@ app.get("/api/projects", async (req, res) => {
   }
 });
 app.put("/api/projects", conversationWriteLimiter, express.json({ limit: "64kb" }), async (req, res) => {
-  if (!database || !await databaseReady) return res.status(503).json({ error: "Для синхронизации проектов требуется PostgreSQL" });
+  if (!database) return res.status(503).json({ error: "Для синхронизации проектов требуется PostgreSQL" });
+  if (!await databaseReady) return res.status(503).json({ error: "Хранилище проектов временно недоступно" });
   const parsed = z.object({ projects: z.array(projectSchema).max(100) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный список проектов" });
   const ownerKey = webOwnerKey(req, res);
@@ -521,7 +525,8 @@ app.put("/api/projects", conversationWriteLimiter, express.json({ limit: "64kb" 
 });
 app.get("/api/conversations", async (req, res) => {
   const prefix = `${webOwnerKey(req, res)}:`;
-  if (database && await databaseReady) {
+  if (database) {
+    if (!await databaseReady) return res.status(503).json({ error: "Хранилище истории временно недоступно" });
     try {
       const result = await database.query(
         "SELECT conversation_id, title, project_id, messages, updated_at FROM deepai_conversations WHERE channel = $1 AND conversation_id LIKE $2 ORDER BY updated_at DESC LIMIT 30",
@@ -536,6 +541,7 @@ app.get("/api/conversations", async (req, res) => {
       })) });
     } catch (error) {
       logRequestError("web_history.load", error, res.locals.requestId);
+      return res.status(503).json({ error: "Не удалось загрузить историю из базы данных" });
     }
   }
   const conversations = [...webHistory.entries()]
@@ -545,6 +551,7 @@ app.get("/api/conversations", async (req, res) => {
   res.json({ conversations });
 });
 app.put("/api/conversations/:id", conversationWriteLimiter, express.json({ limit: "48mb" }), async (req, res) => {
+  if (database && !await databaseReady) return res.status(503).json({ error: "Хранилище истории временно недоступно" });
   const id = conversationIdSchema.safeParse(req.params.id);
   const parsed = z.object({ title: z.string().trim().min(1).max(80).optional(), projectId: z.string().uuid().nullable().optional(), messages: conversationMessagesSchema }).safeParse(req.body);
   if (!id.success || !parsed.success) return res.status(400).json({ error: "Некорректный диалог" });
@@ -577,6 +584,7 @@ app.put("/api/conversations/:id", conversationWriteLimiter, express.json({ limit
   res.json({ ok: true, persistent: Boolean(database && await databaseReady) });
 });
 app.delete("/api/conversations/:id", async (req, res) => {
+  if (database && !await databaseReady) return res.status(503).json({ error: "Хранилище истории временно недоступно" });
   const id = conversationIdSchema.safeParse(req.params.id);
   if (!id.success) return res.status(400).json({ error: "Некорректный идентификатор диалога" });
   const key = webConversationKey(req, id.data, res);
