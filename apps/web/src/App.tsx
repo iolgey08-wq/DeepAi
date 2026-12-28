@@ -980,6 +980,8 @@ export default function App() {
       window.alert("Файл импорта слишком большой. Максимальный размер — 5 МиБ.");
       return;
     }
+    let syncedConversations = 0;
+    let localImportApplied = false;
     try {
       const fileText = await file.text();
       if (generation !== accountSyncGeneration.current) return;
@@ -1037,7 +1039,7 @@ export default function App() {
         const importedPins = data.pinnedConversationIds.filter((id): id is string => typeof id === "string" && importedConversations.some((item) => item.id === id));
         setPinnedConversationIds((current) => [...new Set([...current, ...importedPins])].slice(0, 30));
       }
-      let syncedConversations = 0;
+      localImportApplied = true;
       let serverHistoryTemporary = false;
       if (accountMode && historyLoaded.current) {
         for (const conversation of importedConversations) {
@@ -1078,7 +1080,10 @@ export default function App() {
       window.alert("Импорт завершён. Диалогов: " + importedConversations.length + ", проектов: " + importedProjects.length + ". Совпадающие ID обновлены." + syncNotice + cleanupNotice);
       setSettingsOpen(false);
     } catch (error) {
-      window.alert(error instanceof Error ? "Не удалось импортировать данные: " + error.message : "Не удалось прочитать файл импорта.");
+      const message = error instanceof Error ? error.message : "Не удалось прочитать файл импорта.";
+      window.alert(localImportApplied
+        ? "Данные добавлены в интерфейс, но синхронизация остановилась после сохранения " + syncedConversations + " диалогов на сервере. " + message + " Проверьте историю перед повторным импортом."
+        : "Не удалось импортировать данные: " + message);
     } finally {
       if (importInputRef.current) importInputRef.current.value = "";
     }
