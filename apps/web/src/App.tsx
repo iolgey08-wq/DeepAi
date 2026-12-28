@@ -520,6 +520,9 @@ export default function App() {
     });
   }, [messages, activeConversationId, temporaryChat]);
   useEffect(() => {
+    // Account-backed sessions keep their data on the server. Do not mirror
+    // one account's conversations into shared browser storage.
+    if (authChecking || accountMode) return;
     try {
       localStorage.setItem("deepai-conversations", JSON.stringify(conversations));
       if (!temporaryChat) {
@@ -527,7 +530,7 @@ export default function App() {
         localStorage.setItem("deepai-chat-history", JSON.stringify(messages));
       }
     } catch { /* storage may be unavailable */ }
-  }, [conversations, activeConversationId, messages, temporaryChat]);
+  }, [authChecking, accountMode, conversations, activeConversationId, messages, temporaryChat]);
   function persistConversation(active: Conversation) {
     // Serialize writes so a slower, older request can never overwrite a newer snapshot.
     const generation = historyWriteGeneration.current;
@@ -835,8 +838,10 @@ export default function App() {
   }
 
   useEffect(() => {
+    // Account themes are persisted through /api/preferences, not shared local storage.
+    if (authChecking || accountMode) return;
     try { localStorage.setItem("deepai-theme", theme); } catch { /* Optional preference */ }
-  }, [theme]);
+  }, [authChecking, accountMode, theme]);
   useEffect(() => {
     if (authChecking || (authRequired && !authenticated)) return;
     let cancelled = false;
