@@ -155,7 +155,6 @@ export default function App() {
           // the login handler. Never hydrate account data from shared browser
           // storage before loading this account's server-side records.
           historyWriteGeneration.current += 1;
-    accountSyncGeneration.current += 1;
           accountSyncGeneration.current += 1;
           if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
           historyLoaded.current = false;
@@ -646,6 +645,7 @@ export default function App() {
   async function login(event: FormEvent) {
     event.preventDefault();
     historyWriteGeneration.current += 1;
+    accountSyncGeneration.current += 1;
     setAuthError("");
     try {
       const response = await fetch(accountMode && authMode === "register" ? "/api/auth/register" : "/api/auth/login", {
@@ -940,6 +940,7 @@ export default function App() {
 
   async function logout() {
     historyWriteGeneration.current += 1;
+    accountSyncGeneration.current += 1;
     activeRequest.current?.abort();
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
