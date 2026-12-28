@@ -142,6 +142,7 @@ export default function App() {
   const preferencesPersistent = useRef(false);
   const historySaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const historyWriteQueue = useRef<Promise<void>>(Promise.resolve());
+  const historyWriteGeneration = useRef(0);
 
   useEffect(() => {
     fetch("/api/auth/status")
@@ -152,6 +153,7 @@ export default function App() {
           // A persisted account cookie can restore a session without running
           // the login handler. Never hydrate account data from shared browser
           // storage before loading this account's server-side records.
+          historyWriteGeneration.current += 1;
           if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
           historyLoaded.current = false;
           projectsLoaded.current = false;
@@ -483,7 +485,9 @@ export default function App() {
   }, [conversations, activeConversationId, messages, temporaryChat]);
   function persistConversation(active: Conversation) {
     // Serialize writes so a slower, older request can never overwrite a newer snapshot.
+    const generation = historyWriteGeneration.current;
     historyWriteQueue.current = historyWriteQueue.current.catch(() => undefined).then(async () => {
+      if (generation !== historyWriteGeneration.current) return;
       const response = await fetch(`/api/conversations/${encodeURIComponent(active.id)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -634,6 +638,7 @@ export default function App() {
 
   async function login(event: FormEvent) {
     event.preventDefault();
+    historyWriteGeneration.current += 1;
     setAuthError("");
     try {
       const response = await fetch(accountMode && authMode === "register" ? "/api/auth/register" : "/api/auth/login", {
@@ -923,6 +928,7 @@ export default function App() {
   }
 
   async function logout() {
+    historyWriteGeneration.current += 1;
     activeRequest.current?.abort();
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
