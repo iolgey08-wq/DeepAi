@@ -134,7 +134,8 @@ function ensureOwnerCookie(req: express.Request, res: express.Response) {
 }
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false });
-const conversationWriteLimiter = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false });
+// A single import can persist up to 30 conversations sequentially; keep enough headroom for that batch and nearby preference/project writes.
+const conversationWriteLimiter = rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: "draft-8", legacyHeaders: false });
 
 const adminUnlockLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false });
 function getAdminSessionToken(req: express.Request) {
