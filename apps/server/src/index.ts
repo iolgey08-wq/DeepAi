@@ -643,7 +643,6 @@ app.delete("/api/conversations/:id", async (req, res) => {
   const id = conversationIdSchema.safeParse(req.params.id);
   if (!id.success) return res.status(400).json({ error: "Некорректный идентификатор диалога" });
   const key = webConversationKey(req, id.data, res);
-  deleteCachedWebHistory(key);
   if (database && await databaseReady) {
     try {
       await database.query("DELETE FROM deepai_conversations WHERE channel = $1 AND conversation_id = $2", ["web", key]);
@@ -652,6 +651,7 @@ app.delete("/api/conversations/:id", async (req, res) => {
       return res.status(503).json({ error: "Не удалось удалить диалог из базы данных" });
     }
   }
+  deleteCachedWebHistory(key);
   res.json({ ok: true });
 });
 
