@@ -286,7 +286,7 @@ export default function App() {
               body: JSON.stringify({ title: item.title, projectId: item.projectId ?? null, messages: item.messages })
             }).then((response) => {
               if (!response.ok) throw new Error("Не удалось сохранить локальный диалог");
-            }).catch(() => setSyncWarning("Не удалось полностью синхронизировать локальную историю. Локальная копия сохранена."));
+            }).catch(() => { if (!cancelled) setSyncWarning("Не удалось полностью синхронизировать локальную историю. Локальная копия сохранена."); });
           }
         }
       })
