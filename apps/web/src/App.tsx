@@ -233,9 +233,12 @@ export default function App() {
     return () => { cancelled = true; };
   }, [authChecking, authRequired, authenticated]);
   async function refreshUsage() {
+    const generation = accountSyncGeneration.current;
     try {
       const response = await fetch("/api/usage");
-      if (response.ok) setUsage(await response.json() as UsageStats);
+      if (!response.ok || generation !== accountSyncGeneration.current) return;
+      const usage = await response.json() as UsageStats;
+      if (generation === accountSyncGeneration.current) setUsage(usage);
     } catch { /* usage display is optional */ }
   }
 
@@ -438,8 +441,10 @@ export default function App() {
       }
       projectsLoaded.current = true;
     }).catch(() => {
-      if (!cancelled) setSyncWarning("Не удалось загрузить проекты с сервера. Локальная копия сохранена.");
-      projectsLoaded.current = true;
+      if (!cancelled) {
+        setSyncWarning("Не удалось загрузить проекты с сервера. Локальная копия сохранена.");
+        projectsLoaded.current = true;
+      }
     });
     return () => { cancelled = true; };
   }, [authChecking, authRequired, authenticated]);
