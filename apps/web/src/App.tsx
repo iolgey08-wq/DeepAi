@@ -144,6 +144,7 @@ export default function App() {
   const historyWriteQueue = useRef<Promise<void>>(Promise.resolve());
   const historyWriteGeneration = useRef(0);
   const accountSyncGeneration = useRef(0);
+  const adminRequestGeneration = useRef(0);
 
   useEffect(() => {
     fetch("/api/auth/status")
@@ -377,18 +378,21 @@ export default function App() {
   }, [imageDialogOpen, imageBusy, settingsOpen, adminDialogOpen, conversationSearchOpen, menuOpen]);
 
   useEffect(() => {
+    const generation = ++adminRequestGeneration.current;
     fetch("/api/admin/status").then((response) => response.ok ? response.json() : null)
       .then(async (data: { authenticated?: boolean } | null) => {
-        if (!data?.authenticated) return;
+        if (generation !== adminRequestGeneration.current || !data?.authenticated) return;
         const response = await fetch("/api/admin/overview");
-        if (response.ok) {
-          setAdminOverview(await response.json() as AdminOverview);
-        }
+        if (!response.ok || generation !== adminRequestGeneration.current) return;
+        const overview = await response.json() as AdminOverview;
+        if (generation === adminRequestGeneration.current) setAdminOverview(overview);
       }).catch(() => undefined);
+    return () => { adminRequestGeneration.current += 1; };
   }, []);
 
   async function unlockAdmin(event: FormEvent) {
     event.preventDefault();
+    const generation = ++adminRequestGeneration.current;
     setAdminLoading(true);
     setAdminError("");
     try {
@@ -398,22 +402,30 @@ export default function App() {
         body: JSON.stringify({ code: adminCode })
       });
       const data = await response.json();
+      if (generation !== adminRequestGeneration.current) return;
       if (!response.ok) throw new Error(data.error || "Не удалось открыть панель");
       const overviewResponse = await fetch("/api/admin/overview");
+      if (generation !== adminRequestGeneration.current) return;
       if (!overviewResponse.ok) throw new Error("Не удалось загрузить данные панели");
-      setAdminOverview(await overviewResponse.json() as AdminOverview);
+      const overview = await overviewResponse.json() as AdminOverview;
+      if (generation !== adminRequestGeneration.current) return;
+      setAdminOverview(overview);
       setAdminCode("");
     } catch (error) {
-      setAdminError(error instanceof Error ? error.message : "Ошибка доступа");
+      if (generation === adminRequestGeneration.current) {
+        setAdminError(error instanceof Error ? error.message : "Ошибка доступа");
+      }
     } finally {
-      setAdminLoading(false);
+      if (generation === adminRequestGeneration.current) setAdminLoading(false);
     }
   }
 
   async function lockAdmin() {
-    await fetch("/api/admin/lock", { method: "POST" }).catch(() => undefined);
+    adminRequestGeneration.current += 1;
     setAdminOverview(null);
+    setAdminLoading(false);
     setAdminDialogOpen(false);
+    await fetch("/api/admin/lock", { method: "POST" }).catch(() => undefined);
   }
 
   useEffect(() => { try { localStorage.setItem("deepai-pinned-conversations", JSON.stringify(pinnedConversationIds)); } catch { /* Optional preference */ } }, [pinnedConversationIds]);
