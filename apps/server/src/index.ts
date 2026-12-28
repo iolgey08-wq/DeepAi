@@ -343,10 +343,11 @@ function trackRequestUsage(req: express.Request, res: express.Response, next: ex
   record.requests += 1;
   next();
 }
-function trackModelUsage(req: express.Request, inputTokens?: number, outputTokens?: number, fallbackInputTokens = 0, fallbackOutputTokens = 0) {
+function trackModelUsage(req: express.Request, inputTokens?: number, outputTokens?: number) {
+  // Usage counters represent provider-reported tokens only. Never substitute estimates.
   const record = getUsage(req);
-  record.inputTokens += typeof inputTokens === "number" && Number.isFinite(inputTokens) ? inputTokens : fallbackInputTokens;
-  record.outputTokens += typeof outputTokens === "number" && Number.isFinite(outputTokens) ? outputTokens : fallbackOutputTokens;
+  if (typeof inputTokens === "number" && Number.isSafeInteger(inputTokens) && inputTokens >= 0) record.inputTokens += inputTokens;
+  if (typeof outputTokens === "number" && Number.isSafeInteger(outputTokens) && outputTokens >= 0) record.outputTokens += outputTokens;
 }
 
 const webConcurrency = new ConcurrencyGate(limits.concurrent, limits.globalConcurrent);
@@ -824,7 +825,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   });
   try {
     const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal, selectedModel);
-    trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens, estimatedInput, reservation.outputTokens);
+    trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens);
     res.json({ reply: result.text, model: selectedModel, incomplete: result.incomplete, incompleteReason: result.incompleteReason, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
     logRequestError("chat.request", error, res.locals.requestId);
@@ -863,7 +864,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
       if (typeof delta === "string" && delta) res.write(`data: ${JSON.stringify({ delta })}\n\n`);
       if (chunk.usage) { inputTokens = chunk.usage.prompt_tokens; outputTokens = chunk.usage.completion_tokens; }
     }
-    trackModelUsage(req, inputTokens, outputTokens, estimated, reservation.outputTokens);
+    trackModelUsage(req, inputTokens, outputTokens);
     if (!res.destroyed) { res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`); res.end(); }
   } catch (error) {
     logRequestError("chat.stream", error, res.locals.requestId);
