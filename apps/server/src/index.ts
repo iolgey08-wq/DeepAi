@@ -300,7 +300,7 @@ app.post("/api/auth/change-password", express.json({ limit: "16kb" }), loginLimi
 app.post("/api/auth/delete-account", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
   const accountId = getAccountId(req);
   const cookie = req.headers.cookie ?? "";
-  const token = cookie.match(/(?:^|;\\s*)deepai_account=([^;]+)/)?.[1] ?? "";
+  const token = cookie.match(/(?:^|;\s*)deepai_account=([^;]+)/)?.[1] ?? "";
   const tokenVersion = getAccountSessionVersion(token, sessionSecret);
   const password = typeof req.body?.password === "string" && req.body.password.length <= 256 ? req.body.password : "";
   if (!accountId || !database || !await databaseReady || tokenVersion === null || !password) {
