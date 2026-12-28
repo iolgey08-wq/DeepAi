@@ -668,12 +668,21 @@ export default function App() {
   }
 
   async function deleteConversation(id: string) {
-    setConversations((current) => current.filter((item) => item.id !== id));
-    setPinnedConversationIds((current) => current.filter((item) => item !== id));
-    void fetch("/api/conversations/" + encodeURIComponent(id), { method: "DELETE" }).catch(() => undefined);
-    if (activeConversationId === id) {
-      setActiveConversationId(crypto.randomUUID());
-      setMessages([]);
+    try {
+      const response = await fetch("/api/conversations/" + encodeURIComponent(id), { method: "DELETE" });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({})) as { error?: string };
+        throw new Error(data.error || "Не удалось удалить диалог с сервера");
+      }
+      setConversations((current) => current.filter((item) => item.id !== id));
+      setPinnedConversationIds((current) => current.filter((item) => item !== id));
+      if (activeConversationId === id) {
+        setActiveConversationId(crypto.randomUUID());
+        setMessages([]);
+      }
+      setSyncWarning("");
+    } catch (error) {
+      setSyncWarning(error instanceof Error ? error.message : "Не удалось удалить диалог. Попробуйте ещё раз.");
     }
   }
 
