@@ -593,6 +593,32 @@ export default function App() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Не удалось войти");
+      // Account-scoped data must come from the authenticated account, never from
+      // the previous anonymous visitor or another account on this browser.
+      if (accountMode) {
+        if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
+        historyLoaded.current = false;
+        projectsLoaded.current = false;
+        projectsPersistent.current = false;
+        preferencesLoaded.current = false;
+        preferencesPersistent.current = false;
+        setConversations([]);
+        setProjects([]);
+        setPinnedConversationIds([]);
+        setMessages([]);
+        setPendingFiles([]);
+        setDraft("");
+        setTemporaryChat(false);
+        setActiveConversationId(crypto.randomUUID());
+        setSyncWarning("");
+        try {
+          localStorage.removeItem("deepai-conversations");
+          localStorage.removeItem("deepai-chat-history");
+          localStorage.removeItem("deepai-projects");
+          localStorage.removeItem("deepai-pinned-conversations");
+          localStorage.removeItem("deepai-active-conversation");
+        } catch { /* Local cache may be unavailable */ }
+      }
       setAuthenticated(true);
       setPassword("");
       setEmail("");
