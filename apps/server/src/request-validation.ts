@@ -36,7 +36,14 @@ export const messageSchema = z.object({
     filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.mp4$/iu),
     data: z.string().max(16_800_000).refine((value) => isValidBase64DataUrl(value, /^video\/mp4$/, 12 * 1024 * 1024))
   }).optional()
-}).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length) || Boolean(message.audio) || Boolean(message.video), "Message must contain text or an attachment").refine((message) => !(message.images?.length || message.files?.length || message.audio || message.video) || message.role === "user", "Attachments are only supported on user messages");
+}).superRefine((message, context) => {
+  if (message.images?.length || message.audio || message.video) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "This DeepAi version supports PDF and TXT attachments only" });
+  }
+  if (message.role === "assistant" && message.files?.length) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Attachments are only supported on user messages" });
+  }
+}).refine((message) => message.content.trim().length > 0 || Boolean(message.files?.length), "Message must contain text or a supported attachment");
 
 function validateConversationAttachments(messages: z.infer<typeof messageSchema>[], context: z.RefinementCtx) {
   const videoCount = messages.filter((message) => message.video).length;
