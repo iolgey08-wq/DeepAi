@@ -459,6 +459,7 @@ export default function App() {
     if (!projectsLoaded.current || !projectsPersistent.current || (authRequired && !authenticated)) return;
     const generation = accountSyncGeneration.current;
     const timer = setTimeout(() => {
+      if (generation !== accountSyncGeneration.current) return;
       void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects }) })
         .then((response) => {
           if (!response.ok) throw new Error("Не удалось сохранить проекты");
@@ -840,6 +841,7 @@ export default function App() {
     if (!preferencesLoaded.current || !preferencesPersistent.current || (authRequired && !authenticated)) return;
     const generation = accountSyncGeneration.current;
     const timer = setTimeout(() => {
+      if (generation !== accountSyncGeneration.current) return;
       void fetch("/api/preferences", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
