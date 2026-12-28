@@ -18,6 +18,7 @@ import { createOwnerToken, createSessionToken, verifyOwnerToken, verifySessionTo
 
 import { createAccountSessionToken, createAdminSessionToken, hashPassword, isValidEmail, normalizeEmail, verifyAccountSessionToken, getAccountSessionVersion, verifyAdminSessionToken, verifyAdminUnlockCode, verifyPassword } from "./account-security.js";
 import { chatSchema, conversationMessagesSchema, imageGenerationSchema, messageSchema, type ChatMessage } from "./request-validation.js";
+import { extractDocumentAttachments } from "./document-extraction.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -805,9 +806,12 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   }
   const selectedModel = model;
   if (parsed.data.webSearch || parsed.data.codeInterpreter) return res.status(501).json({ error: "Инструменты временно отключены в Qwen-only версии." });
-  if (parsed.data.messages.some((m) => m.files?.length || m.audio || m.video)) return res.status(501).json({ error: "Пока поддерживаются текст и изображения. Файлы, аудио и видео временно отключены." });
+  if (parsed.data.messages.some((m) => m.audio || m.video)) return res.status(501).json({ error: "Аудио и видео временно отключены в Qwen-only версии." });
+  let preparedMessages: ChatMessage[];
+  try { preparedMessages = await extractDocumentAttachments(parsed.data.messages); }
+  catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Не удалось прочитать документ." }); }
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
-  const fittedContext = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  const fittedContext = fitConversationToInputBudget(preparedMessages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
   const requestMessages = fittedContext.messages;
   const usage = getUsage(req);
@@ -843,8 +847,11 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     return res.status(400).json({ error: "Некорректный формат сообщений", requestId: res.locals.requestId });
   }
   if (!qwen) return res.status(503).json({ error: "QWEN_API_KEY is not configured on the server" });
-  if (parsed.data.webSearch || parsed.data.codeInterpreter || parsed.data.messages.some((m) => m.files?.length || m.images?.length || m.audio || m.video)) return res.status(501).json({ error: "В Qwen-only версии пока доступны только текстовые сообщения; инструменты и вложения отключены." });
-  const fitted = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  if (parsed.data.webSearch || parsed.data.codeInterpreter || parsed.data.messages.some((m) => m.images?.length || m.audio || m.video)) return res.status(501).json({ error: "В Qwen-only версии доступны текст и документы PDF/TXT; изображения, аудио, видео и инструменты пока отключены." });
+  let preparedStreamMessages: ChatMessage[];
+  try { preparedStreamMessages = await extractDocumentAttachments(parsed.data.messages); }
+  catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Не удалось прочитать документ." }); }
+  const fitted = fitConversationToInputBudget(preparedStreamMessages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fitted) return res.status(413).json({ error: "Последнее сообщение превышает лимит контекста." });
   const estimated = estimateInputTokens(fitted.messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   const reservation = reserveDailyTokenBudget(getUsage(req), { estimatedInput: estimated, dailyInputLimit: limits.dailyInputTokens, dailyOutputLimit: limits.dailyOutputTokens, requestOutputLimit: limits.outputTokens });
