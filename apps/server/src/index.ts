@@ -798,7 +798,10 @@ async function generateReply(messages: AssistantRequestMessage[], maxOutputToken
 }
 app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
+  if (!parsed.success) {
+    console.warn(JSON.stringify({ level: "warn", scope: "chat.validation", requestId: res.locals.requestId, issues: parsed.error.issues.map((issue) => ({ path: issue.path.map(String), code: issue.code, message: issue.message })) }));
+    return res.status(400).json({ error: "Некорректный формат сообщений", requestId: res.locals.requestId });
+  }
   const selectedModel = model;
   if (parsed.data.webSearch || parsed.data.codeInterpreter) return res.status(501).json({ error: "Инструменты временно отключены в Qwen-only версии." });
   if (parsed.data.messages.some((m) => m.files?.length || m.audio || m.video)) return res.status(501).json({ error: "Пока поддерживаются текст и изображения. Файлы, аудио и видео временно отключены." });
