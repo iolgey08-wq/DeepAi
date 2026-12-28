@@ -248,13 +248,14 @@ export default function App() {
   useEffect(() => {
     if (authChecking || (authRequired && !authenticated) || historyLoaded.current) return;
     let cancelled = false;
+    const generation = accountSyncGeneration.current;
     fetch("/api/conversations")
       .then(async (response) => {
         if (!response.ok) throw new Error("Не удалось загрузить историю");
         return response.json() as Promise<{ persistent?: boolean; conversations?: Array<{ id: string; title?: string; projectId?: string | null; messages: Message[]; updatedAt: number }> }>;
       })
       .then((data) => {
-        if (cancelled) return;
+        if (cancelled || generation !== accountSyncGeneration.current) return;
         const remote = (data.conversations ?? []).filter((item) => typeof item.id === "string" && Array.isArray(item.messages));
         const localById = new Map(conversations.map((item) => [item.id, item]));
         const remoteIds = new Set(remote.map((item) => item.id));
@@ -283,21 +284,24 @@ export default function App() {
         if (data.persistent === true) {
           const unsynced = mapped.filter((item) => !remoteIds.has(item.id) || (localById.get(item.id)?.updatedAt ?? 0) > (remote.find((entry) => entry.id === item.id)?.updatedAt ?? 0));
           for (const item of unsynced.slice(0, 8)) {
+            if (cancelled || generation !== accountSyncGeneration.current) break;
             void fetch(`/api/conversations/${encodeURIComponent(item.id)}`, {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ title: item.title, projectId: item.projectId ?? null, messages: item.messages })
             }).then((response) => {
               if (!response.ok) throw new Error("Не удалось сохранить локальный диалог");
-            }).catch(() => { if (!cancelled) setSyncWarning("Не удалось полностью синхронизировать локальную историю. Локальная копия сохранена."); });
+            }).catch(() => {
+              if (!cancelled && generation === accountSyncGeneration.current) setSyncWarning("Не удалось полностью синхронизировать локальную историю. Локальная копия сохранена.");
+            });
           }
         }
       })
       .catch(() => {
-        if (!cancelled) setSyncWarning("Не удалось загрузить серверную историю. Локальная копия остаётся доступна, но синхронизация требует проверки.");
+        if (!cancelled && generation === accountSyncGeneration.current) setSyncWarning("Не удалось загрузить серверную историю. Локальная копия остаётся доступна, но синхронизация требует проверки.");
       })
       .finally(() => {
-        if (!cancelled) historyLoaded.current = true;
+        if (!cancelled && generation === accountSyncGeneration.current) historyLoaded.current = true;
       });
     return () => { cancelled = true; };
   }, [authChecking, authRequired, authenticated, activeConversationId]);
