@@ -953,8 +953,11 @@ if (telegramToken) {
       }
       try {
         const result = await generateReply(requestMessages, reservation.outputTokens);
-        quota.inputTokens += result.usage?.input_tokens ?? estimatedInput;
-        quota.outputTokens += result.usage?.output_tokens ?? reservation.outputTokens;
+        // Count only usage returned by Qwen; estimates are used for admission control only.
+        if (result.usage) {
+          if (typeof result.usage.input_tokens === "number" && Number.isSafeInteger(result.usage.input_tokens) && result.usage.input_tokens >= 0) quota.inputTokens += result.usage.input_tokens;
+          if (typeof result.usage.output_tokens === "number" && Number.isSafeInteger(result.usage.output_tokens) && result.usage.output_tokens >= 0) quota.outputTokens += result.usage.output_tokens;
+        }
         const reply = result.incomplete
           ? `${result.text}\n\n[Ответ мог быть неполным из-за ограничения длины.]`
           : result.text;
