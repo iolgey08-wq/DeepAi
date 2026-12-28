@@ -975,6 +975,11 @@ export default function App() {
 
   async function importData(file: File | undefined) {
     if (!file) return;
+    if (accountMode && !historyLoaded.current) {
+      window.alert("Дождитесь завершения загрузки серверной истории, затем повторите импорт.");
+      if (importInputRef.current) importInputRef.current.value = "";
+      return;
+    }
     const generation = accountSyncGeneration.current;
     if (file.size > 5 * 1024 * 1024) {
       window.alert("Файл импорта слишком большой. Максимальный размер — 5 МиБ.");
