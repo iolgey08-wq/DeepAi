@@ -558,6 +558,7 @@ export default function App() {
     setDraft("");
     setPendingFiles([]);
     setBusy(true);
+    const requestGeneration = accountSyncGeneration.current;
     const controller = new AbortController();
     activeRequest.current = controller;
     const assistantMessage: Message = { role: "assistant", content: "" };
@@ -569,6 +570,7 @@ export default function App() {
         body: JSON.stringify({ messages: next.slice(-60).filter((message) => message && (message.role === "user" || message.role === "assistant") && typeof message.content === "string" && (message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length))).map((message) => ({ role: message.role, content: message.content, ...(message.role === "user" && message.images?.length ? { images: message.images } : {}), ...(message.role === "user" && message.files?.length ? { files: message.files } : {}) })), ...(webSearchEnabled ? { webSearch: true } : {}), ...(codeInterpreterEnabled ? { codeInterpreter: true } : {}) }),
         signal: controller.signal
       });
+      if (requestGeneration !== accountSyncGeneration.current) return;
       if (!response.ok) {
         if (response.status === 401) setAuthenticated(false);
         const data = await response.json().catch(() => ({}));
@@ -581,7 +583,7 @@ export default function App() {
       let answer = "";
 
       const processLine = (line: string) => {
-        if (!line.startsWith("data: ")) return;
+        if (requestGeneration !== accountSyncGeneration.current || !line.startsWith("data: ")) return;
         const payload = JSON.parse(line.slice(6)) as { delta?: string; error?: string };
         if (payload.error) throw new Error(payload.error);
         if (payload.delta) {
@@ -592,24 +594,27 @@ export default function App() {
 
       while (true) {
         const { value, done } = await reader.read();
-        if (done) break;
+        if (requestGeneration !== accountSyncGeneration.current || done) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
         buffer = lines.pop() ?? "";
         for (const line of lines) processLine(line.trimEnd());
       }
       buffer += decoder.decode();
+      if (requestGeneration !== accountSyncGeneration.current) return;
       if (buffer.trim()) processLine(buffer.trimEnd());
       if (!answer) setMessages([...next, { role: "assistant", content: "Модель вернула пустой ответ. Попробуйте ещё раз." }]);
     } catch (error) {
-      if (!(error instanceof Error && error.name === "AbortError")) {
+      if (requestGeneration === accountSyncGeneration.current && !(error instanceof Error && error.name === "AbortError")) {
         const reason = error instanceof Error ? error.message : "Неизвестная ошибка";
         setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content ? `${message.content}\n\n_Ошибка: ${reason}_` : `Не получилось получить ответ: ${reason}` } : message));
       }
     } finally {
       if (activeRequest.current === controller) activeRequest.current = null;
-      setBusy(false);
-      void refreshUsage();
+      if (requestGeneration === accountSyncGeneration.current) {
+        setBusy(false);
+        void refreshUsage();
+      }
     }
   }
 
