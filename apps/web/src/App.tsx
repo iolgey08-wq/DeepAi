@@ -604,8 +604,12 @@ export default function App() {
         preferencesPersistent.current = false;
         setConversations([]);
         setProjects([]);
+        setSelectedProjectId(null);
         setPinnedConversationIds([]);
         setMessages([]);
+        setHistoryQuery("");
+        setConversationSearchQuery("");
+        setConversationSearchOpen(false);
         setPendingFiles([]);
         setDraft("");
         setTemporaryChat(false);
@@ -868,8 +872,12 @@ export default function App() {
         preferencesLoaded.current = false;
         setConversations([]);
         setProjects([]);
+        setSelectedProjectId(null);
         setPinnedConversationIds([]);
         setMessages([]);
+        setHistoryQuery("");
+        setConversationSearchQuery("");
+        setConversationSearchOpen(false);
         setPendingFiles([]);
         setDraft("");
         setPassword("");
