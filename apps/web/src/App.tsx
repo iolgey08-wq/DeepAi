@@ -135,7 +135,9 @@ export default function App() {
   const activeRequest = useRef<AbortController | null>(null);
   const historyLoaded = useRef(false);
   const projectsLoaded = useRef(false);
+  const projectsPersistent = useRef(false);
   const preferencesLoaded = useRef(false);
+  const preferencesPersistent = useRef(false);
   const historySaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -347,21 +349,27 @@ export default function App() {
     let cancelled = false;
     fetch("/api/projects").then(async (response) => {
       if (!response.ok) throw new Error("Не удалось загрузить проекты");
-      return response.json() as Promise<{ projects?: Project[] }>;
+      return response.json() as Promise<{ projects?: Project[]; persistent?: boolean }>;
     }).then((data) => {
       if (cancelled) return;
+      projectsPersistent.current = data.persistent === true;
       if (data.projects?.length) setProjects(data.projects);
-      else if (projects.length) {
-        void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects }) }).catch(() => undefined);
-      }
       projectsLoaded.current = true;
-    }).catch(() => { projectsLoaded.current = true; });
+    }).catch(() => {
+      if (!cancelled) setSyncWarning("Не удалось загрузить проекты с сервера. Локальная копия сохранена.");
+      projectsLoaded.current = true;
+    });
     return () => { cancelled = true; };
   }, [authChecking, authRequired, authenticated]);
   useEffect(() => {
-    if (!projectsLoaded.current || (authRequired && !authenticated)) return;
+    if (!projectsLoaded.current || !projectsPersistent.current || (authRequired && !authenticated)) return;
     const timer = setTimeout(() => {
-      void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects }) }).catch(() => undefined);
+      void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects }) })
+        .then((response) => {
+          if (!response.ok) throw new Error("Не удалось сохранить проекты");
+          setSyncWarning("");
+        })
+        .catch(() => setSyncWarning("Не удалось синхронизировать проекты с сервером. Локальная копия сохранена."));
     }, 500);
     return () => clearTimeout(timer);
   }, [projects, authRequired, authenticated]);
@@ -639,24 +647,30 @@ export default function App() {
   useEffect(() => {
     if (authChecking || (authRequired && !authenticated)) return;
     let cancelled = false;
-    fetch("/api/preferences").then(async (response) => response.ok ? response.json() as Promise<{ theme?: string; persistent?: boolean }> : null)
-      .then((data) => {
-        if (cancelled || !data?.persistent) return;
-        if (data.theme === "dark" || data.theme === "light") setTheme(data.theme);
-      })
-      .catch(() => undefined)
-      .finally(() => { if (!cancelled) preferencesLoaded.current = true; });
+    fetch("/api/preferences").then(async (response) => {
+      if (!response.ok) throw new Error("Не удалось загрузить настройки");
+      return response.json() as Promise<{ theme?: string; persistent?: boolean }>;
+    }).then((data) => {
+      if (cancelled) return;
+      preferencesPersistent.current = data.persistent === true;
+      if (preferencesPersistent.current && (data.theme === "dark" || data.theme === "light")) setTheme(data.theme);
+    }).catch(() => {
+      if (!cancelled) setSyncWarning("Не удалось загрузить настройки с сервера. Используются настройки этого устройства.");
+    }).finally(() => { if (!cancelled) preferencesLoaded.current = true; });
     return () => { cancelled = true; };
   }, [authChecking, authRequired, authenticated]);
 
   useEffect(() => {
-    if (!preferencesLoaded.current || (authRequired && !authenticated)) return;
+    if (!preferencesLoaded.current || !preferencesPersistent.current || (authRequired && !authenticated)) return;
     const timer = setTimeout(() => {
       void fetch("/api/preferences", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ theme })
-      }).catch(() => undefined);
+      }).then((response) => {
+        if (!response.ok) throw new Error("Не удалось сохранить настройки");
+        setSyncWarning("");
+      }).catch(() => setSyncWarning("Не удалось синхронизировать настройки с сервером. Локальные настройки сохранены."));
     }, 500);
     return () => clearTimeout(timer);
   }, [theme, authRequired, authenticated]);
