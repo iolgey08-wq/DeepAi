@@ -1035,6 +1035,8 @@ export default function App() {
         for (const item of importedConversations) merged.set(item.id, item);
         return [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30);
       });
+      const importedActiveConversation = importedConversations.find((item) => item.id === activeConversationId);
+      if (importedActiveConversation) setMessages(importedActiveConversation.messages);
       setProjects((current) => {
         const merged = new Map(current.map((item) => [item.id, item]));
         for (const item of importedProjects) merged.set(item.id, item);
