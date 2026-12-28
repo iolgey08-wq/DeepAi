@@ -196,11 +196,15 @@ export default function App() {
   useEffect(() => {
     if (!accountMode || !authenticated) return;
     let cancelled = false;
+    const generation = accountSyncGeneration.current;
     fetch("/api/auth/me").then(async (response) => {
       if (!response.ok) throw new Error("Не удалось загрузить аккаунт");
       return response.json() as Promise<{ email?: string }>;
-    }).then((data) => { if (!cancelled) setAccountEmail(data.email ?? ""); })
-      .catch(() => { if (!cancelled) setAccountEmail(""); });
+    }).then((data) => {
+      if (!cancelled && generation === accountSyncGeneration.current) setAccountEmail(data.email ?? "");
+    }).catch(() => {
+      if (!cancelled && generation === accountSyncGeneration.current) setAccountEmail("");
+    });
     return () => { cancelled = true; };
   }, [accountMode, authenticated]);
 
