@@ -1,4 +1,4 @@
-const CACHE_NAME = "deepai-shell-v1";
+const CACHE_NAME = "deepai-shell-v2";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/deepai-icon.svg"];
 
 self.addEventListener("install", (event) => {
