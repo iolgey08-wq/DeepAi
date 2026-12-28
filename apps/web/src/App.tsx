@@ -984,8 +984,10 @@ export default function App() {
   }
 
   async function logout() {
+    const generation = accountSyncGeneration.current;
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (generation !== accountSyncGeneration.current) return;
       if (!response.ok) throw new Error("Не удалось завершить сеанс");
       // Do not invalidate in-flight work until the server confirms logout.
       historyWriteGeneration.current += 1;
@@ -1024,7 +1026,9 @@ export default function App() {
       setAuthenticated(false);
       setAccountEmail("");
     } catch (error) {
-      setAttachmentError(error instanceof Error ? error.message : "Не удалось завершить сеанс. Проверьте подключение.");
+      if (generation === accountSyncGeneration.current) {
+        setAttachmentError(error instanceof Error ? error.message : "Не удалось завершить сеанс. Проверьте подключение.");
+      }
     }
   }
 
@@ -1089,6 +1093,7 @@ export default function App() {
 
   async function changeAccountPassword(event: FormEvent) {
     event.preventDefault();
+    const generation = accountSyncGeneration.current;
     if (newAccountPassword !== confirmNewAccountPassword) {
       setAccountMessage("Новый пароль и подтверждение не совпадают.");
       return;
@@ -1102,15 +1107,18 @@ export default function App() {
         body: JSON.stringify({ currentPassword: currentAccountPassword, newPassword: newAccountPassword })
       });
       const data = await response.json();
+      if (generation !== accountSyncGeneration.current) return;
       if (!response.ok) throw new Error(data.error || "Не удалось изменить пароль");
       setCurrentAccountPassword("");
       setNewAccountPassword("");
       setConfirmNewAccountPassword("");
       setAccountMessage("Пароль успешно изменён.");
     } catch (error) {
-      setAccountMessage(error instanceof Error ? error.message : "Ошибка изменения пароля");
+      if (generation === accountSyncGeneration.current) {
+        setAccountMessage(error instanceof Error ? error.message : "Ошибка изменения пароля");
+      }
     } finally {
-      setAccountBusy(false);
+      if (generation === accountSyncGeneration.current) setAccountBusy(false);
     }
   }
 
