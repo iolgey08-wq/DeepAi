@@ -274,7 +274,7 @@ app.get("/api/auth/me", async (req, res) => {
 app.post("/api/auth/change-password", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
   const accountId = getAccountId(req);
   const cookie = req.headers.cookie ?? "";
-  const token = cookie.match(/(?:^|;\\s*)deepai_account=([^;]+)/)?.[1] ?? "";
+  const token = cookie.match(/(?:^|;\s*)deepai_account=([^;]+)/)?.[1] ?? "";
   const tokenVersion = getAccountSessionVersion(token, sessionSecret);
   if (!accountId || !database || !await databaseReady || tokenVersion === null) {
     return res.status(401).json({ error: "Требуется активный аккаунт DeepAi" });
