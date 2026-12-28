@@ -21,7 +21,7 @@ function isMessage(value: unknown): value is Message {
 function normalizeImportMessage(value: unknown): { message: Message; removedAttachments: number } | null {
   if (!isMessage(value)) return null;
   const candidate = value as unknown as Record<string, unknown>;
-  if (candidate.content.length > 20000) return null;
+  if (value.content.length > 20000) return null;
   let removedAttachments = 0;
   const files: NonNullable<Message["files"]> = [];
   if (candidate.files !== undefined) {
@@ -57,9 +57,9 @@ function normalizeImportMessage(value: unknown): { message: Message; removedAtta
     removedAttachments += files.length;
     files.length = 0;
   }
-  if (!candidate.content.trim() && files.length === 0) return null;
+  if (!value.content.trim() && files.length === 0) return null;
   return {
-    message: { role: candidate.role, content: candidate.content, ...(files.length ? { files } : {}) },
+    message: { role: value.role, content: value.content, ...(files.length ? { files } : {}) },
     removedAttachments
   };
 }
