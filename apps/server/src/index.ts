@@ -1008,13 +1008,13 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
           firstTokenLogged = true;
           console.info(JSON.stringify({ level: "info", scope: "chat.stream.first_token", requestId: res.locals.requestId, elapsedMs: Date.now() - streamStartedAt }));
         }
-        res.write(`data: ${JSON.stringify({ delta })}\\n\\n`);
+        res.write(`data: ${JSON.stringify({ delta })}\n\n`);
       }
       if (chunk.usage) { inputTokens = chunk.usage.prompt_tokens; outputTokens = chunk.usage.completion_tokens; }
     }
     trackModelUsage(req, inputTokens, outputTokens);
     console.info(JSON.stringify({ level: "info", scope: "chat.stream.completed", requestId: res.locals.requestId, elapsedMs: Date.now() - streamStartedAt, firstTokenReceived: firstTokenLogged, inputTokens, outputTokens }));
-    if (!res.destroyed) { res.write(`data: ${JSON.stringify({ done: true, model })}\\n\\n`); res.end(); }
+    if (!res.destroyed) { res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`); res.end(); }
   } catch (error) {
     logRequestError("chat.stream", error, res.locals.requestId);
     if (!res.destroyed) { res.write(`data: ${JSON.stringify({ error: "Сервис Qwen временно недоступен. Проверьте API-ключ, адрес и доступность модели." })}\n\n`); res.end(); }
