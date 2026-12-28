@@ -19,6 +19,7 @@ import { createOwnerToken, createSessionToken, verifyOwnerToken, verifySessionTo
 import { createAccountSessionToken, createAdminSessionToken, hashPassword, isValidEmail, normalizeEmail, verifyAccountSessionToken, getAccountSessionVersion, verifyAdminSessionToken, verifyAdminUnlockCode, verifyPassword } from "./account-security.js";
 import { chatSchema, conversationMessagesSchema, imageGenerationSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 import { extractDocumentAttachments } from "./document-extraction.js";
+import { preferenceSchema } from "./preferences-validation.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -456,7 +457,6 @@ function webOwnerKey(req: express.Request, res: express.Response) {
 function webConversationKey(req: express.Request, id: string, res: express.Response) {
   return `${webOwnerKey(req, res)}:${id}`;
 }
-const preferenceSchema = z.object({ theme: z.enum(["dark", "light"]), pinnedConversationIds: z.array(z.string().uuid()).max(1000).optional() });
 app.get("/api/preferences", async (req, res) => {
   if (!database) return res.json({ theme: "dark", persistent: false });
   if (!await databaseReady) return res.status(503).json({ error: "Хранилище настроек временно недоступно" });
