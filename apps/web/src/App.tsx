@@ -676,6 +676,8 @@ export default function App() {
       // Account-scoped data must come from the authenticated account, never from
       // the previous anonymous visitor or another account on this browser.
       if (accountMode) {
+        // A successful account switch invalidates requests from the prior session.
+        activeRequest.current?.abort();
         historyWriteGeneration.current += 1;
         accountSyncGeneration.current += 1;
         if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
@@ -966,12 +968,13 @@ export default function App() {
   }
 
   async function logout() {
-    historyWriteGeneration.current += 1;
-    accountSyncGeneration.current += 1;
-    activeRequest.current?.abort();
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("Не удалось завершить сеанс");
+      // Do not invalidate in-flight work until the server confirms logout.
+      historyWriteGeneration.current += 1;
+      accountSyncGeneration.current += 1;
+      activeRequest.current?.abort();
       if (accountMode) {
         if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
         historyLoaded.current = false;
