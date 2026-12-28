@@ -588,7 +588,13 @@ app.put("/api/projects", conversationWriteLimiter, express.json({ limit: "64kb" 
   const parsed = z.object({ projects: z.array(projectSchema).max(100) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный список проектов" });
   const ownerKey = webOwnerKey(req, res);
-  const client = await database.connect();
+  let client: PoolClient;
+  try {
+    client = await database.connect();
+  } catch (error) {
+    logRequestError("web_projects.save.connect", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось подключиться к хранилищу проектов. Попробуйте позже." });
+  }
   try {
     await client.query("BEGIN");
     const ids = parsed.data.projects.map((project) => project.id);
