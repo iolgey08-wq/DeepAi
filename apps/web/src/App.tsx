@@ -955,10 +955,11 @@ export default function App() {
       <section ref={imageDialogRef} tabIndex={-1} className="admin-dialog image-dialog" role="dialog" aria-modal="true" aria-labelledby="image-title">
         <div className="admin-dialog-head"><div><div className="admin-kicker">DEEPAI IMAGE</div><h2 id="image-title">Генератор изображений</h2></div><button className="admin-close" type="button" onClick={() => setImageDialogOpen(false)} disabled={imageBusy} aria-label="Закрыть">×</button></div>
         <form className="image-generator-form" onSubmit={(event) => void generateImage(event)}>
+          <p className="image-footnote">Генератор временно недоступен: в текущей версии подключена только языковая модель Qwen, а отдельный сервис изображений ещё не настроен. Чат и документы PDF/TXT продолжают работать.</p>
           <label htmlFor="image-prompt">Опишите изображение</label>
-          <textarea id="image-prompt" value={imagePrompt} onChange={(event) => setImagePrompt(event.target.value)} maxLength={4000} rows={4} placeholder="Например: футуристический город ночью, кинематографичный свет…" required disabled={imageBusy}/>
+          <textarea id="image-prompt" value={imagePrompt} onChange={(event) => setImagePrompt(event.target.value)} maxLength={4000} rows={4} placeholder="Генератор пока не подключён" required disabled/>
           <div className="image-prompt-meta"><span>Чем точнее описание, тем лучше результат</span><span>{imagePrompt.length}/4000</span></div>
-          <button type="submit" disabled={!imagePrompt.trim() || imageBusy}>{imageBusy ? "Создаём изображение…" : generatedImage ? "Создать ещё раз" : "Сгенерировать"}</button>
+          <button type="submit" disabled>Временно недоступно</button>
         </form>
         {imageError && <p className="image-error" role="alert">{imageError}</p>}
         {imageBusy && <div className="image-loading" role="status" aria-live="polite"><span className="image-loading-indicator"/>Создаём изображение. Обычно это занимает некоторое время…</div>}
@@ -969,7 +970,7 @@ export default function App() {
             <button type="button" onClick={addGeneratedImageToChat}><Paperclip size={15}/> Добавить в чат</button>
           </div>
         </div>}
-        <p className="image-footnote">Изображение создаётся отдельным сервисом генерации. Для работы необходим серверный ключ и доступ к модели изображений.</p>
+        <p className="image-footnote">Генерация изображений будет включена отдельно, без замены Qwen в текстовом чате.</p>
       </section>
     </div>}
     {settingsOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
