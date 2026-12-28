@@ -620,10 +620,12 @@ export default function App() {
 
   async function attachFiles(fileList: FileList | null) {
     if (!fileList) return;
+    const generation = accountSyncGeneration.current;
     const selected = Array.from(fileList);
     const additions: PendingAttachment[] = [];
     let documentCount = pendingFiles.filter((item) => item.kind === "file").length;
     for (const file of selected) {
+      if (generation !== accountSyncGeneration.current) return;
       const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
       const isDocument = ["pdf", "txt"].includes(extension);
       if (!isDocument || !["application/pdf", "text/plain", ""].includes(file.type)) {
@@ -644,6 +646,7 @@ export default function App() {
         reader.onerror = () => reject(new Error("Не удалось прочитать файл"));
         reader.readAsDataURL(file);
       }).catch(() => "");
+      if (generation !== accountSyncGeneration.current) return;
       if (!data) {
         setAttachmentError("Не удалось прочитать один из файлов.");
         continue;
