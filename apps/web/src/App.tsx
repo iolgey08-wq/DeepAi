@@ -423,12 +423,18 @@ export default function App() {
       ];
       if (mergedProjects.length) setProjects(mergedProjects);
       if (projectsPersistent.current && mergedProjects.length > remoteProjects.length) {
+        if (projectsPersistent.current && mergedProjects.length > remoteProjects.length) {
+        const generation = accountSyncGeneration.current;
         void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects: mergedProjects }) })
           .then((response) => {
             if (!response.ok) throw new Error("Не удалось сохранить проекты");
+            if (generation !== accountSyncGeneration.current) return;
             setSyncWarning((current) => current === "Не удалось синхронизировать проекты с сервером. Локальная копия сохранена." ? "" : current);
           })
-          .catch(() => setSyncWarning("Не удалось синхронизировать проекты с сервером. Локальная копия сохранена."));
+          .catch(() => {
+            if (generation === accountSyncGeneration.current) setSyncWarning("Не удалось синхронизировать проекты с сервером. Локальная копия сохранена.");
+          });
+      }
       }
       projectsLoaded.current = true;
     }).catch(() => {
@@ -501,11 +507,14 @@ export default function App() {
       });
       if (!response.ok) throw new Error("Не удалось сохранить историю на сервере");
       const data = await response.json() as { persistent?: boolean };
+      if (generation !== historyWriteGeneration.current) return;
       setSyncWarning((current) => data.persistent === false
         ? "История пока хранится только на этом устройстве: постоянная база данных не подключена."
         : current === "Не удалось синхронизировать историю с сервером. Изменения остались в локальной копии." ? "" : current);
     }).catch(() => {
-      setSyncWarning("Не удалось синхронизировать историю с сервером. Изменения остались в локальной копии.");
+      if (generation === historyWriteGeneration.current) {
+        setSyncWarning("Не удалось синхронизировать историю с сервером. Изменения остались в локальной копии.");
+      }
     });
   }
 
