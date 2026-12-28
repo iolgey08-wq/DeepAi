@@ -1026,9 +1026,14 @@ export default function App() {
       setDeleteAccountPassword("");
       setCurrentAccountPassword("");
       setNewAccountPassword("");
+      // Account deletion already revoked the session on the server. Invalidate
+      // pending work immediately instead of making a second logout request.
+      historyWriteGeneration.current += 1;
+      accountSyncGeneration.current += 1;
+      activeRequest.current?.abort();
+      if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
       setSettingsOpen(false);
-      await logout();
-      // The delete endpoint already revoked the account cookie. Keep the UI
+      // Keep the UI signed out even if local cleanup encounters an issue.
       // signed out even if the follow-up logout request cannot reach the server.
       setAuthenticated(false);
       setAccountEmail("");
