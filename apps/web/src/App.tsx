@@ -147,9 +147,13 @@ export default function App() {
   const adminRequestGeneration = useRef(0);
 
   useEffect(() => {
+    // A delayed mount-time status response must not overwrite a newer login,
+    // logout, or account-deletion transition.
+    const generation = accountSyncGeneration.current;
     fetch("/api/auth/status")
       .then((response) => response.json())
       .then((data: { required: boolean; authenticated: boolean; mode?: string }) => {
+        if (generation !== accountSyncGeneration.current) return;
         const isAccountSession = data.mode === "accounts" && data.authenticated;
         if (isAccountSession) {
           // A persisted account cookie can restore a session without running
@@ -191,8 +195,12 @@ export default function App() {
         setAuthenticated(data.authenticated);
         setAccountMode(data.mode === "accounts");
       })
-      .catch(() => setAuthRequired(false))
-      .finally(() => setAuthChecking(false));
+      .catch(() => {
+        if (generation === accountSyncGeneration.current) setAuthRequired(false);
+      })
+      .finally(() => {
+        if (generation === accountSyncGeneration.current) setAuthChecking(false);
+      });
   }, []);
   useEffect(() => {
     if (!accountMode || !authenticated) return;
