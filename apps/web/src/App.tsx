@@ -1065,6 +1065,7 @@ export default function App() {
       setPendingFiles([]);
       setDraft("");
       setActiveConversationId(crypto.randomUUID());
+      setTheme("dark");
       historyLoaded.current = false;
       projectsLoaded.current = false;
       projectsPersistent.current = false;
@@ -1076,6 +1077,7 @@ export default function App() {
         localStorage.removeItem("deepai-projects");
         localStorage.removeItem("deepai-pinned-conversations");
         localStorage.removeItem("deepai-active-conversation");
+        localStorage.removeItem("deepai-theme");
       } catch { /* Local cache may be unavailable */ }
       window.alert("Аккаунт и его серверные данные удалены.");
     } catch (error) {
