@@ -90,3 +90,31 @@ test("validates bounded image generation prompts", () => {
   assert.equal(imageGenerationSchema.safeParse({ prompt: "x".repeat(4001) }).success, false);
   assert.equal(imageGenerationSchema.safeParse({ prompt: 123 }).success, false);
 });
+
+test("enforces the combined decoded attachment limit across the entire conversation", () => {
+  const maxImage = "data:image/png;base64," + Buffer.alloc(4 * 1024 * 1024).toString("base64");
+  const extraImage = "data:image/png;base64," + Buffer.alloc(1 * 1024 * 1024).toString("base64");
+  const atLimit = [
+    { role: "user" as const, content: "first", images: [maxImage, maxImage, maxImage, maxImage] },
+    { role: "user" as const, content: "second", images: [maxImage, maxImage, maxImage, maxImage] }
+  ];
+  const overLimit = [
+    ...atLimit,
+    { role: "user" as const, content: "third", images: [extraImage] }
+  ];
+  assert.equal(chatSchema.safeParse({ messages: atLimit }).success, false,
+    "The latest message must be from the user; use conversation validation for the attachment-only boundary");
+  assert.equal(chatSchema.safeParse({ messages: [
+    { role: "user", content: "first", images: [maxImage, maxImage, maxImage, maxImage] },
+    { role: "assistant", content: "acknowledged" },
+    { role: "user", content: "second", images: [maxImage, maxImage, maxImage, maxImage] }
+  ] }).success, true);
+  assert.equal(chatSchema.safeParse({ messages: [
+    { role: "user", content: "first", images: [maxImage, maxImage, maxImage, maxImage] },
+    { role: "assistant", content: "acknowledged" },
+    { role: "user", content: "second", images: [maxImage, maxImage, maxImage, maxImage] },
+    { role: "assistant", content: "acknowledged" },
+    { role: "user", content: "third", images: [extraImage] }
+  ] }).success, false);
+});
+
