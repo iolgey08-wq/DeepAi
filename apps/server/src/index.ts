@@ -764,7 +764,7 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
     attachments: {
       maxTotalDecodedBytesPerRequest: 32 * 1024 * 1024,
       images: { enabled: false, mimeTypes: [], maxPerMessage: 0, maxBytesEach: 0 },
-      files: { enabled: false, mimeTypes: [], extensions: [], maxPerMessage: 0, maxBytesEach: 0 },
+      files: { enabled: true, mimeTypes: ["application/pdf", "text/plain"], extensions: ["pdf", "txt"], maxPerMessage: 2, maxBytesEach: 4 * 1024 * 1024 },
       audio: { enabled: false, mimeTypes: [], maxPerMessage: 0, maxBytesEach: 0 },
       video: { enabled: process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING === "true", mimeTypes: ["video/mp4"], maxPerRequest: 1, maxBytesEach: 12 * 1024 * 1024 }
     },
