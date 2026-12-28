@@ -714,8 +714,10 @@ export default function App() {
   }
 
   async function deleteConversation(id: string) {
+    const generation = accountSyncGeneration.current;
     try {
       const response = await fetch("/api/conversations/" + encodeURIComponent(id), { method: "DELETE" });
+      if (generation !== accountSyncGeneration.current) return;
       if (!response.ok) {
         const data = await response.json().catch(() => ({})) as { error?: string };
         throw new Error(data.error || "Не удалось удалить диалог с сервера");
@@ -728,7 +730,9 @@ export default function App() {
       }
       setSyncWarning("");
     } catch (error) {
-      setSyncWarning(error instanceof Error ? error.message : "Не удалось удалить диалог. Попробуйте ещё раз.");
+      if (generation === accountSyncGeneration.current) {
+        setSyncWarning(error instanceof Error ? error.message : "Не удалось удалить диалог. Попробуйте ещё раз.");
+      }
     }
   }
 
@@ -887,12 +891,15 @@ export default function App() {
 
   async function importData(file: File | undefined) {
     if (!file) return;
+    const generation = accountSyncGeneration.current;
     if (file.size > 5 * 1024 * 1024) {
       window.alert("Файл импорта слишком большой. Максимальный размер — 5 МиБ.");
       return;
     }
     try {
-      const parsed: unknown = JSON.parse(await file.text());
+      const fileText = await file.text();
+      if (generation !== accountSyncGeneration.current) return;
+      const parsed: unknown = JSON.parse(fileText);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Неверный формат файла");
       const data = parsed as Record<string, unknown>;
       if (data.schemaVersion !== undefined && data.schemaVersion !== 1) throw new Error("Версия файла DeepAi не поддерживается");
