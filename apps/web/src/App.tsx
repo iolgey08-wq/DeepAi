@@ -18,17 +18,50 @@ function isMessage(value: unknown): value is Message {
   return (candidate.role === "user" || candidate.role === "assistant") && typeof candidate.content === "string";
 }
 
-function isImportMessage(value: unknown): value is Message {
-  if (!isMessage(value)) return false;
+function normalizeImportMessage(value: unknown): { message: Message; removedAttachments: number } | null {
+  if (!isMessage(value)) return null;
   const candidate = value as unknown as Record<string, unknown>;
-  if (typeof candidate.content !== "string" || candidate.content.length > 20000) return false;
-  if (candidate.images !== undefined && (!Array.isArray(candidate.images) || candidate.images.length > 4 || candidate.images.some((item) => typeof item !== "string" || item.length > 5_600_000 || !/^data:image\/(?:png|jpeg|webp);base64,/.test(item)))) return false;
-  if (candidate.files !== undefined && (!Array.isArray(candidate.files) || candidate.files.length > 2 || candidate.files.some((item) => {
-    if (!item || typeof item !== "object") return true;
-    const file = item as Record<string, unknown>;
-    return typeof file.filename !== "string" || file.filename.length > 120 || !/^[\p{L}\p{N} _().-]+\.(?:pdf|txt)$/iu.test(file.filename) || typeof file.data !== "string" || file.data.length > 5_600_000 || !/^data:(?:application\/pdf|text\/plain);base64,/.test(file.data);
-  }))) return false;
-  return true;
+  if (candidate.content.length > 20000) return null;
+  let removedAttachments = 0;
+  const files: NonNullable<Message["files"]> = [];
+  if (candidate.files !== undefined) {
+    if (Array.isArray(candidate.files)) {
+      for (const item of candidate.files) {
+        if (files.length >= 2 || !item || typeof item !== "object") { removedAttachments++; continue; }
+        const file = item as Record<string, unknown>;
+        if (typeof file.filename !== "string" || file.filename.length > 120 ||
+            !/^[\p{L}\p{N} _().-]+\.(?:pdf|txt)$/iu.test(file.filename) ||
+            typeof file.data !== "string" || file.data.length > 5_600_000) {
+          removedAttachments++;
+          continue;
+        }
+        const match = /^data:(application\/pdf|text\/plain);base64,([A-Za-z0-9+/]+={0,2})$/.exec(file.data);
+        if (!match || match[2].length % 4 !== 0) { removedAttachments++; continue; }
+        const padding = match[2].endsWith("==") ? 2 : match[2].endsWith("=") ? 1 : 0;
+        if (Math.floor(match[2].length * 3 / 4) - padding > 4 * 1024 * 1024) { removedAttachments++; continue; }
+        const extension = file.filename.split(".").pop()?.toLowerCase();
+        if ((extension === "pdf" && match[1] !== "application/pdf") || (extension === "txt" && match[1] !== "text/plain")) {
+          removedAttachments++;
+          continue;
+        }
+        files.push({ filename: file.filename, data: file.data });
+      }
+    } else {
+      removedAttachments++;
+    }
+  }
+  if (candidate.images !== undefined) removedAttachments += Array.isArray(candidate.images) ? candidate.images.length : 1;
+  if (candidate.audio !== undefined) removedAttachments++;
+  if (candidate.video !== undefined) removedAttachments++;
+  if (candidate.role === "assistant" && files.length) {
+    removedAttachments += files.length;
+    files.length = 0;
+  }
+  if (!candidate.content.trim() && files.length === 0) return null;
+  return {
+    message: { role: candidate.role, content: candidate.content, ...(files.length ? { files } : {}) },
+    removedAttachments
+  };
 }
 
 function readStoredValue(key: string): string | null {
@@ -958,14 +991,30 @@ export default function App() {
       // Keep imported identifiers and fields compatible with the server API schemas.
       const isUuid = (value: unknown): value is string =>
         typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-      const importedConversations = data.conversations.filter((item): item is Conversation =>
-        item !== null && typeof item === "object" &&
-        isUuid(item.id) &&
-        typeof item.title === "string" && item.title.trim().length > 0 && item.title.length <= 80 &&
-        typeof item.updatedAt === "number" && Number.isFinite(item.updatedAt) && item.updatedAt > 0 &&
-        Array.isArray(item.messages) && item.messages.length <= 60 && item.messages.every(isImportMessage) &&
-        (item.projectId === undefined || item.projectId === null || isUuid(item.projectId))
-      ).slice(0, 30);
+      let removedAttachments = 0;
+      let skippedMessages = 0;
+      const importedConversations = data.conversations.flatMap((item): Conversation[] => {
+        if (!item || typeof item !== "object" ||
+            !isUuid(item.id) ||
+            typeof item.title !== "string" || !item.title.trim() || item.title.length > 80 ||
+            typeof item.updatedAt !== "number" || !Number.isFinite(item.updatedAt) || item.updatedAt <= 0 ||
+            !Array.isArray(item.messages) || item.messages.length > 60 ||
+            (item.projectId !== undefined && item.projectId !== null && !isUuid(item.projectId))) return [];
+        const messages: Message[] = [];
+        for (const rawMessage of item.messages) {
+          const normalized = normalizeImportMessage(rawMessage);
+          if (!normalized) { skippedMessages++; continue; }
+          messages.push(normalized.message);
+          removedAttachments += normalized.removedAttachments;
+        }
+        return messages.length ? [{
+          id: item.id,
+          title: item.title.trim(),
+          updatedAt: item.updatedAt,
+          messages,
+          ...(item.projectId ? { projectId: item.projectId } : {})
+        }] : [];
+      }).slice(0, 30);
       const importedProjects = data.projects.filter((item): item is Project =>
         item !== null && typeof item === "object" &&
         isUuid(item.id) &&
@@ -994,7 +1043,10 @@ export default function App() {
         const importedTheme = importedPreferences.theme;
         if (importedTheme === "dark" || importedTheme === "light") setTheme(importedTheme);
       }
-      window.alert("Импорт завершён. Диалогов: " + importedConversations.length + ", проектов: " + importedProjects.length + ". Совпадающие ID обновлены.");
+      const cleanupNotice = removedAttachments || skippedMessages
+        ? " Удалено неподдерживаемых вложений: " + removedAttachments + "; пропущено пустых или некорректных сообщений: " + skippedMessages + "."
+        : "";
+      window.alert("Импорт завершён. Диалогов: " + importedConversations.length + ", проектов: " + importedProjects.length + ". Совпадающие ID обновлены." + cleanupNotice);
       setSettingsOpen(false);
     } catch (error) {
       window.alert(error instanceof Error ? "Не удалось импортировать данные: " + error.message : "Не удалось прочитать файл импорта.");
