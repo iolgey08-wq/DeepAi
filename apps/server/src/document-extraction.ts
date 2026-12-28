@@ -17,7 +17,7 @@ function decodeText(dataUrl: string) {
 async function extractPdf(dataUrl: string) {
   const encoded = dataUrl.slice(dataUrl.indexOf(",") + 1);
   const bytes = new Uint8Array(Buffer.from(encoded, "base64"));
-  const task = getDocument({ data: bytes, isEvalSupported: false, useSystemFonts: true });
+  const task = getDocument({ data: bytes, useSystemFonts: true });
   const pdf = await task.promise;
   try {
     if (pdf.numPages > MAX_PDF_PAGES) throw new Error(`PDF содержит слишком много страниц (максимум ${MAX_PDF_PAGES}).`);
