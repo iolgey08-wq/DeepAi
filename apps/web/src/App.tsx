@@ -955,18 +955,22 @@ export default function App() {
       const data = parsed as Record<string, unknown>;
       if (data.schemaVersion !== undefined && data.schemaVersion !== 1) throw new Error("Версия файла DeepAi не поддерживается");
       if (!Array.isArray(data.conversations) || !Array.isArray(data.projects)) throw new Error("В файле не найдены диалоги и проекты");
+      // Keep imported identifiers and fields compatible with the server API schemas.
+      const isUuid = (value: unknown): value is string =>
+        typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
       const importedConversations = data.conversations.filter((item): item is Conversation =>
         item !== null && typeof item === "object" &&
-        typeof item.id === "string" && item.id.length > 0 && item.id.length <= 128 &&
-        typeof item.title === "string" && item.title.length <= 200 &&
-        typeof item.updatedAt === "number" && Number.isFinite(item.updatedAt) &&
-        Array.isArray(item.messages) && item.messages.length <= 60 && item.messages.every(isImportMessage) && (item.projectId === undefined || item.projectId === null || (typeof item.projectId === "string" && item.projectId.length <= 128))
+        isUuid(item.id) &&
+        typeof item.title === "string" && item.title.trim().length > 0 && item.title.length <= 80 &&
+        typeof item.updatedAt === "number" && Number.isFinite(item.updatedAt) && item.updatedAt > 0 &&
+        Array.isArray(item.messages) && item.messages.length <= 60 && item.messages.every(isImportMessage) &&
+        (item.projectId === undefined || item.projectId === null || isUuid(item.projectId))
       ).slice(0, 30);
       const importedProjects = data.projects.filter((item): item is Project =>
         item !== null && typeof item === "object" &&
-        typeof item.id === "string" && item.id.length > 0 && item.id.length <= 128 &&
-        typeof item.name === "string" && item.name.trim().length > 0 && item.name.length <= 100 &&
-        typeof item.createdAt === "number" && Number.isFinite(item.createdAt)
+        isUuid(item.id) &&
+        typeof item.name === "string" && item.name.trim().length > 0 && item.name.trim().length <= 60 &&
+        typeof item.createdAt === "number" && Number.isSafeInteger(item.createdAt) && item.createdAt > 0
       ).slice(0, 100);
       if (data.conversations.length > 0 && importedConversations.length === 0) throw new Error("В файле нет корректных диалогов");
       if (data.projects.length > 0 && importedProjects.length === 0) throw new Error("В файле нет корректных проектов");
