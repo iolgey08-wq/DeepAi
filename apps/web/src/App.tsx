@@ -206,25 +206,44 @@ export default function App() {
     fetch("/api/conversations")
       .then(async (response) => {
         if (!response.ok) throw new Error("Не удалось загрузить историю");
-        return response.json() as Promise<{ conversations?: Array<{ id: string; title?: string; projectId?: string | null; messages: Message[]; updatedAt: number }> }>;
+        return response.json() as Promise<{ persistent?: boolean; conversations?: Array<{ id: string; title?: string; projectId?: string | null; messages: Message[]; updatedAt: number }> }>;
       })
       .then((data) => {
         if (cancelled) return;
         const remote = (data.conversations ?? []).filter((item) => typeof item.id === "string" && Array.isArray(item.messages));
-        if (remote.length) {
-          const mapped = remote.map((item) => {
-            const local = conversations.find((conversation) => conversation.id === item.id);
-            return {
-              id: item.id,
-              title: item.title || local?.title || item.messages.find((message) => message.role === "user")?.content.slice(0, 38) || "Новый чат",
-              updatedAt: Number(item.updatedAt) || local?.updatedAt || Date.now(),
-              messages: item.messages,
-              ...(item.projectId ? { projectId: item.projectId } : local?.projectId ? { projectId: local.projectId } : {})
-            };
-          }).sort((a, b) => b.updatedAt - a.updatedAt);
-          setConversations(mapped);
-          const active = mapped.find((item) => item.id === activeConversationId);
-          if (active) setMessages(active.messages);
+        const localById = new Map(conversations.map((item) => [item.id, item]));
+        const remoteIds = new Set(remote.map((item) => item.id));
+        const merged = remote.map((item) => {
+          const local = localById.get(item.id);
+          const remoteUpdatedAt = Number(item.updatedAt) || 0;
+          const preferLocal = Boolean(local && local.updatedAt > remoteUpdatedAt);
+          const source = preferLocal ? local! : item;
+          return {
+            id: item.id,
+            title: source.title || item.title || item.messages.find((message) => message.role === "user")?.content.slice(0, 38) || "Новый чат",
+            updatedAt: preferLocal ? local!.updatedAt : remoteUpdatedAt || local?.updatedAt || Date.now(),
+            messages: source.messages,
+            ...(source.projectId ? { projectId: source.projectId } : item.projectId ? { projectId: item.projectId } : {})
+          };
+        });
+        const mergedIds = new Set(merged.map((item) => item.id));
+        for (const local of conversations) {
+          if (!mergedIds.has(local.id)) merged.push(local);
+        }
+        merged.sort((a, b) => b.updatedAt - a.updatedAt);
+        const mapped = merged.slice(0, 30);
+        setConversations(mapped);
+        const active = mapped.find((item) => item.id === activeConversationId);
+        if (active) setMessages(active.messages);
+        if (data.persistent === true) {
+          const unsynced = mapped.filter((item) => !remoteIds.has(item.id) || (localById.get(item.id)?.updatedAt ?? 0) > (remote.find((entry) => entry.id === item.id)?.updatedAt ?? 0));
+          for (const item of unsynced.slice(0, 8)) {
+            void fetch(`/api/conversations/${encodeURIComponent(item.id)}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ title: item.title, projectId: item.projectId ?? null, messages: item.messages })
+            }).catch(() => setSyncWarning("Не удалось полностью синхронизировать локальную историю. Локальная копия сохранена."));
+          }
         }
       })
       .catch(() => {
