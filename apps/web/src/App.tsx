@@ -748,11 +748,14 @@ export default function App() {
     let cancelled = false;
     fetch("/api/preferences").then(async (response) => {
       if (!response.ok) throw new Error("Не удалось загрузить настройки");
-      return response.json() as Promise<{ theme?: string; persistent?: boolean }>;
+      return response.json() as Promise<{ theme?: string; pinnedConversationIds?: string[]; persistent?: boolean }>;
     }).then((data) => {
       if (cancelled) return;
       preferencesPersistent.current = data.persistent === true;
-      if (preferencesPersistent.current && (data.theme === "dark" || data.theme === "light")) setTheme(data.theme);
+      if (preferencesPersistent.current) {
+        if (data.theme === "dark" || data.theme === "light") setTheme(data.theme);
+        setPinnedConversationIds(Array.isArray(data.pinnedConversationIds) ? data.pinnedConversationIds.filter((id): id is string => typeof id === "string") : []);
+      }
     }).catch(() => {
       if (!cancelled) setSyncWarning("Не удалось загрузить настройки с сервера. Используются настройки этого устройства.");
     }).finally(() => { if (!cancelled) preferencesLoaded.current = true; });
@@ -765,14 +768,14 @@ export default function App() {
       void fetch("/api/preferences", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ theme })
+        body: JSON.stringify({ theme, pinnedConversationIds })
       }).then((response) => {
         if (!response.ok) throw new Error("Не удалось сохранить настройки");
         setSyncWarning((current) => current === "Не удалось синхронизировать настройки с сервером. Локальные настройки сохранены." ? "" : current);
       }).catch(() => setSyncWarning("Не удалось синхронизировать настройки с сервером. Локальные настройки сохранены."));
     }, 500);
     return () => clearTimeout(timer);
-  }, [theme, authRequired, authenticated]);
+  }, [theme, pinnedConversationIds, authRequired, authenticated]);
 
 
   function exportCurrentConversation() {
