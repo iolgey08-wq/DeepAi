@@ -417,11 +417,12 @@ export default function App() {
   useEffect(() => {
     if (authChecking || (authRequired && !authenticated) || projectsLoaded.current) return;
     let cancelled = false;
+    const generation = accountSyncGeneration.current;
     fetch("/api/projects").then(async (response) => {
       if (!response.ok) throw new Error("Не удалось загрузить проекты");
       return response.json() as Promise<{ projects?: Project[]; persistent?: boolean }>;
     }).then((data) => {
-      if (cancelled) return;
+      if (cancelled || generation !== accountSyncGeneration.current) return;
       projectsPersistent.current = data.persistent === true;
       const remoteProjects = data.projects ?? [];
       const mergedProjects = [
@@ -443,7 +444,7 @@ export default function App() {
       }
       projectsLoaded.current = true;
     }).catch(() => {
-      if (!cancelled) {
+      if (!cancelled && generation === accountSyncGeneration.current) {
         setSyncWarning("Не удалось загрузить проекты с сервера. Локальная копия сохранена.");
         projectsLoaded.current = true;
       }
@@ -812,19 +813,22 @@ export default function App() {
   useEffect(() => {
     if (authChecking || (authRequired && !authenticated)) return;
     let cancelled = false;
+    const generation = accountSyncGeneration.current;
     fetch("/api/preferences").then(async (response) => {
       if (!response.ok) throw new Error("Не удалось загрузить настройки");
       return response.json() as Promise<{ theme?: string; pinnedConversationIds?: string[]; persistent?: boolean }>;
     }).then((data) => {
-      if (cancelled) return;
+      if (cancelled || generation !== accountSyncGeneration.current) return;
       preferencesPersistent.current = data.persistent === true;
       if (preferencesPersistent.current) {
         if (data.theme === "dark" || data.theme === "light") setTheme(data.theme);
         setPinnedConversationIds(Array.isArray(data.pinnedConversationIds) ? data.pinnedConversationIds.filter((id): id is string => typeof id === "string") : []);
       }
     }).catch(() => {
-      if (!cancelled) setSyncWarning("Не удалось загрузить настройки с сервера. Используются настройки этого устройства.");
-    }).finally(() => { if (!cancelled) preferencesLoaded.current = true; });
+      if (!cancelled && generation === accountSyncGeneration.current) setSyncWarning("Не удалось загрузить настройки с сервера. Используются настройки этого устройства.");
+    }).finally(() => {
+      if (!cancelled && generation === accountSyncGeneration.current) preferencesLoaded.current = true;
+    });
     return () => { cancelled = true; };
   }, [authChecking, authRequired, authenticated]);
 
