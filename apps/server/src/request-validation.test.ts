@@ -102,19 +102,12 @@ test("enforces the combined decoded attachment limit across the entire conversat
     ...atLimit,
     { role: "user" as const, content: "third", images: [extraImage] }
   ];
-  assert.equal(chatSchema.safeParse({ messages: atLimit }).success, false,
-    "The latest message must be from the user; use conversation validation for the attachment-only boundary");
+  assert.equal(chatSchema.safeParse({ messages: atLimit }).success, true,
+    "Exactly 32 MiB of decoded attachments should be accepted");
   assert.equal(chatSchema.safeParse({ messages: [
-    { role: "user", content: "first", images: [maxImage, maxImage, maxImage, maxImage] },
-    { role: "assistant", content: "acknowledged" },
-    { role: "user", content: "second", images: [maxImage, maxImage, maxImage, maxImage] }
-  ] }).success, true);
-  assert.equal(chatSchema.safeParse({ messages: [
-    { role: "user", content: "first", images: [maxImage, maxImage, maxImage, maxImage] },
-    { role: "assistant", content: "acknowledged" },
-    { role: "user", content: "second", images: [maxImage, maxImage, maxImage, maxImage] },
+    ...atLimit,
     { role: "assistant", content: "acknowledged" },
     { role: "user", content: "third", images: [extraImage] }
-  ] }).success, false);
+  ] }).success, false, "More than 32 MiB of decoded attachments should be rejected");
 });
 
