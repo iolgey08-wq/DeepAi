@@ -1123,17 +1123,20 @@ export default function App() {
   }
 
   async function copyMessage(content: string) {
+    const generation = accountSyncGeneration.current;
     try {
       await navigator.clipboard.writeText(content);
+      if (generation !== accountSyncGeneration.current) return;
       setCopiedMessage(content);
       window.setTimeout(() => setCopiedMessage((current) => current === content ? "" : current), 1800);
     } catch {
-      setAttachmentError("Не удалось скопировать ответ. Проверьте разрешение буфера обмена.");
+      if (generation === accountSyncGeneration.current) setAttachmentError("Не удалось скопировать ответ. Проверьте разрешение буфера обмена.");
     }
   }
 
   async function generateImage(event: FormEvent) {
     event.preventDefault();
+    const generation = accountSyncGeneration.current;
     const prompt = imagePrompt.trim();
     if (!prompt || imageBusy) return;
     setImageBusy(true);
@@ -1146,6 +1149,7 @@ export default function App() {
         body: JSON.stringify({ prompt })
       });
       const data = await response.json().catch(() => ({})) as { image?: unknown; error?: unknown };
+      if (generation !== accountSyncGeneration.current) return;
       if (!response.ok) {
         const message = typeof data.error === "string" ? data.error : "Не удалось создать изображение";
         if (response.status === 429) throw new Error("Лимит генерации достигнут. Подождите несколько минут и попробуйте снова.");
@@ -1157,9 +1161,9 @@ export default function App() {
       }
       setGeneratedImage(data.image);
     } catch (error) {
-      setImageError(error instanceof Error ? error.message : "Ошибка генерации");
+      if (generation === accountSyncGeneration.current) setImageError(error instanceof Error ? error.message : "Ошибка генерации");
     } finally {
-      setImageBusy(false);
+      if (generation === accountSyncGeneration.current) setImageBusy(false);
     }
   }
 
