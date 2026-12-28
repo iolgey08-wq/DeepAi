@@ -1034,7 +1034,6 @@ export default function App() {
       if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
       setSettingsOpen(false);
       // Keep the UI signed out even if local cleanup encounters an issue.
-      // signed out even if the follow-up logout request cannot reach the server.
       setAuthenticated(false);
       setAccountEmail("");
       setConversations([]);
