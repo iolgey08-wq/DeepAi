@@ -23,10 +23,7 @@ export const messageSchema = z.object({
   }).superRefine((file, context) => {
     const extension = file.filename.split(".").pop()?.toLowerCase();
     const mime = file.data.slice(5, file.data.indexOf(";"));
-    const expectedMime: Record<string, string> = {
-      pdf: "application/pdf",
-      txt: "text/plain",
-    };
+    const expectedMime: Record<string, string> = { pdf: "application/pdf", txt: "text/plain" };
     if (extension && expectedMime[extension] !== mime) {
       context.addIssue({ code: z.ZodIssueCode.custom, message: "File extension does not match its MIME type" });
     }
@@ -40,6 +37,7 @@ export const messageSchema = z.object({
     data: z.string().max(16_800_000).refine((value) => isValidBase64DataUrl(value, /^video\/mp4$/, 12 * 1024 * 1024))
   }).optional()
 }).refine((message) => message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length) || Boolean(message.audio) || Boolean(message.video), "Message must contain text or an attachment").refine((message) => !(message.images?.length || message.files?.length || message.audio || message.video) || message.role === "user", "Attachments are only supported on user messages");
+
 function validateConversationAttachments(messages: z.infer<typeof messageSchema>[], context: z.RefinementCtx) {
   const videoCount = messages.filter((message) => message.video).length;
   if (videoCount > 1) {
@@ -53,7 +51,10 @@ function validateConversationAttachments(messages: z.infer<typeof messageSchema>
   ]);
   const totalBytes = encodedData.reduce((total, value) => {
     const comma = value.indexOf(",");
-    return total + (comma >= 0 ? Math.floor((value.length - comma - 1) * 3 / 4) : 0);
+    if (comma < 0) return total;
+    const base64 = value.slice(comma + 1);
+    const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+    return total + Math.floor(base64.length * 3 / 4) - padding;
   }, 0);
   if (totalBytes > 32 * 1024 * 1024) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "Combined attachments exceed the 32 MiB request limit" });
