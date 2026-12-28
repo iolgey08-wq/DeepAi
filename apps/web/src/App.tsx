@@ -644,8 +644,6 @@ export default function App() {
 
   async function login(event: FormEvent) {
     event.preventDefault();
-    historyWriteGeneration.current += 1;
-    accountSyncGeneration.current += 1;
     setAuthError("");
     try {
       const response = await fetch(accountMode && authMode === "register" ? "/api/auth/register" : "/api/auth/login", {
@@ -658,6 +656,8 @@ export default function App() {
       // Account-scoped data must come from the authenticated account, never from
       // the previous anonymous visitor or another account on this browser.
       if (accountMode) {
+        historyWriteGeneration.current += 1;
+        accountSyncGeneration.current += 1;
         if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
         historyLoaded.current = false;
         projectsLoaded.current = false;
