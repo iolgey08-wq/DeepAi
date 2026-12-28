@@ -64,3 +64,15 @@ test("extracts text from a PDF attachment", async () => {
   assert.match(result[0].content, /DeepAi PDF extraction test/);
   assert.equal(result[0].files, undefined);
 });
+
+test("returns a safe error for a malformed PDF", async () => {
+  const data = "data:application/pdf;base64," + Buffer.from("not a real PDF").toString("base64");
+  await assert.rejects(
+    extractDocumentAttachments([{
+      role: "user",
+      content: "Прочитай файл",
+      files: [{ filename: "broken.pdf", data }]
+    }]),
+    /Не удалось прочитать PDF/
+  );
+});
