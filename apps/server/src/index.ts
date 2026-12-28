@@ -297,6 +297,52 @@ app.post("/api/auth/change-password", express.json({ limit: "16kb" }), loginLimi
   }
 });
 
+app.post("/api/auth/delete-account", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
+  const accountId = getAccountId(req);
+  const cookie = req.headers.cookie ?? "";
+  const token = cookie.match(/(?:^|;\\s*)deepai_account=([^;]+)/)?.[1] ?? "";
+  const tokenVersion = getAccountSessionVersion(token, sessionSecret);
+  const password = typeof req.body?.password === "string" && req.body.password.length <= 256 ? req.body.password : "";
+  if (!accountId || !database || !await databaseReady || tokenVersion === null || !password) {
+    return res.status(401).json({ error: "Требуется активный аккаунт и подтверждение паролем" });
+  }
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      "SELECT password_hash, session_version FROM deepai_users WHERE id = $1 AND status = 'active' FOR UPDATE",
+      [accountId]
+    );
+    const user = result.rows[0] as { password_hash?: string; session_version?: number } | undefined;
+    if (!user?.password_hash || Number(user.session_version) !== tokenVersion) {
+      await client.query("ROLLBACK");
+      return res.status(401).json({ error: "Аккаунт недоступен. Войдите снова." });
+    }
+    if (!(await verifyPassword(password, user.password_hash))) {
+      await client.query("ROLLBACK");
+      return res.status(401).json({ error: "Неверный пароль" });
+    }
+    const ownerKey = createWebOwnerKey(accountId, null, "");
+    await client.query("DELETE FROM deepai_conversations WHERE channel = $1 AND conversation_id LIKE $2", ["web", `${ownerKey}:%`]);
+    await client.query("DELETE FROM deepai_projects WHERE owner_key = $1", [ownerKey]);
+    await client.query("DELETE FROM deepai_preferences WHERE owner_key = $1", [ownerKey]);
+    await client.query("DELETE FROM deepai_users WHERE id = $1", [accountId]);
+    await client.query("COMMIT");
+    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+    res.setHeader("Set-Cookie", [
+      "deepai_account=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + secure,
+      "deepai_admin=; HttpOnly; SameSite=Strict; Path=/api/admin; Max-Age=0" + secure
+    ]);
+    return res.json({ ok: true });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    logRequestError("auth.delete_account", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось удалить аккаунт и его данные. Попробуйте позже." });
+  } finally {
+    client.release();
+  }
+});
+
 async function requireAccess(req: express.Request, res: express.Response, next: express.NextFunction) {
   if (!isAuthenticated(req)) return res.status(401).json({ error: "Для продолжения войдите в DeepAi" });
   if (!await accountIsActive(req)) {
