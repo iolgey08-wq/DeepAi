@@ -242,6 +242,8 @@ export default function App() {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ title: item.title, projectId: item.projectId ?? null, messages: item.messages })
+            }).then((response) => {
+              if (!response.ok) throw new Error("Не удалось сохранить локальный диалог");
             }).catch(() => setSyncWarning("Не удалось полностью синхронизировать локальную историю. Локальная копия сохранена."));
           }
         }
