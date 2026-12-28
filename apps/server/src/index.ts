@@ -994,17 +994,27 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   res.setHeader("Cache-Control", "no-cache, no-transform"); res.setHeader("Connection", "keep-alive"); res.setHeader("X-Accel-Buffering", "no"); res.flushHeaders();
   const heartbeat = setInterval(() => { if (!res.destroyed) res.write(": keep-alive\n\n"); }, 15000); heartbeat.unref();
   if (fitted.droppedMessages) res.write(`data: ${JSON.stringify({ contextTruncated: true, droppedMessages: fitted.droppedMessages })}\n\n`);
+  const streamStartedAt = Date.now();
+  let firstTokenLogged = false;
+  console.info(JSON.stringify({ level: "info", scope: "chat.stream.started", requestId: res.locals.requestId, model, messageCount: fitted.messages.length, estimatedInputTokens: estimated }));
   try {
     const stream = await qwen.chat.completions.create({ model, messages: toQwenMessages(fitted.messages), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true } }, { signal: controller.signal });
     let inputTokens: number | undefined, outputTokens: number | undefined;
     for await (const chunk of stream) {
       if (res.destroyed) break;
       const delta = chunk.choices[0]?.delta?.content;
-      if (typeof delta === "string" && delta) res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+      if (typeof delta === "string" && delta) {
+        if (!firstTokenLogged) {
+          firstTokenLogged = true;
+          console.info(JSON.stringify({ level: "info", scope: "chat.stream.first_token", requestId: res.locals.requestId, elapsedMs: Date.now() - streamStartedAt }));
+        }
+        res.write(`data: ${JSON.stringify({ delta })}\\n\\n`);
+      }
       if (chunk.usage) { inputTokens = chunk.usage.prompt_tokens; outputTokens = chunk.usage.completion_tokens; }
     }
     trackModelUsage(req, inputTokens, outputTokens);
-    if (!res.destroyed) { res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`); res.end(); }
+    console.info(JSON.stringify({ level: "info", scope: "chat.stream.completed", requestId: res.locals.requestId, elapsedMs: Date.now() - streamStartedAt, firstTokenReceived: firstTokenLogged, inputTokens, outputTokens }));
+    if (!res.destroyed) { res.write(`data: ${JSON.stringify({ done: true, model })}\\n\\n`); res.end(); }
   } catch (error) {
     logRequestError("chat.stream", error, res.locals.requestId);
     if (!res.destroyed) { res.write(`data: ${JSON.stringify({ error: "Сервис Qwen временно недоступен. Проверьте API-ключ, адрес и доступность модели." })}\n\n`); res.end(); }
