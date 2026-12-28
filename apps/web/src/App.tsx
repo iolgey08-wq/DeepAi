@@ -708,6 +708,7 @@ export default function App() {
         setDraft("");
         setTemporaryChat(false);
         setActiveConversationId(crypto.randomUUID());
+        setTheme("dark");
         setSyncWarning("");
         try {
           localStorage.removeItem("deepai-conversations");
@@ -715,6 +716,7 @@ export default function App() {
           localStorage.removeItem("deepai-projects");
           localStorage.removeItem("deepai-pinned-conversations");
           localStorage.removeItem("deepai-active-conversation");
+          localStorage.removeItem("deepai-theme");
         } catch { /* Local cache may be unavailable */ }
       }
       setAuthenticated(true);
@@ -1009,12 +1011,14 @@ export default function App() {
         setPassword("");
         setTemporaryChat(false);
         setActiveConversationId(crypto.randomUUID());
+        setTheme("dark");
         try {
           localStorage.removeItem("deepai-conversations");
           localStorage.removeItem("deepai-chat-history");
           localStorage.removeItem("deepai-projects");
           localStorage.removeItem("deepai-pinned-conversations");
           localStorage.removeItem("deepai-active-conversation");
+          localStorage.removeItem("deepai-theme");
         } catch { /* Local cache may be unavailable */ }
       }
       setAuthenticated(false);
