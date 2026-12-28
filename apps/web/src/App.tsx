@@ -1034,6 +1034,7 @@ export default function App() {
 
   async function deleteAccount(event: FormEvent) {
     event.preventDefault();
+    const generation = accountSyncGeneration.current;
     if (!window.confirm("Удалить аккаунт DeepAi вместе со всей серверной историей, проектами и настройками? Это действие необратимо.")) return;
     setAccountBusy(true);
     setAccountMessage("");
@@ -1044,6 +1045,7 @@ export default function App() {
         body: JSON.stringify({ password: deleteAccountPassword })
       });
       const data = await response.json();
+      if (generation !== accountSyncGeneration.current) return;
       if (!response.ok) throw new Error(data.error || "Не удалось удалить аккаунт");
       setDeleteAccountPassword("");
       setCurrentAccountPassword("");
@@ -1085,9 +1087,11 @@ export default function App() {
       } catch { /* Local cache may be unavailable */ }
       window.alert("Аккаунт и его серверные данные удалены.");
     } catch (error) {
-      setAccountMessage(error instanceof Error ? error.message : "Ошибка удаления аккаунта");
+      if (generation === accountSyncGeneration.current) {
+        setAccountMessage(error instanceof Error ? error.message : "Ошибка удаления аккаунта");
+      }
     } finally {
-      setAccountBusy(false);
+      if (generation === accountSyncGeneration.current) setAccountBusy(false);
     }
   }
 
