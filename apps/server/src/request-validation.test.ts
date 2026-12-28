@@ -65,7 +65,8 @@ test("validates bounded image generation prompts", () => {
 test("enforces the combined decoded PDF/TXT attachment limit", () => {
   const maxFile = "data:application/pdf;base64," + Buffer.alloc(4 * 1024 * 1024).toString("base64");
   const extraFile = "data:text/plain;base64," + Buffer.alloc(1).toString("base64");
-  const atLimit = [{ role: "user" as const, content: "first", files: [{ filename: "one.pdf", data: maxFile }, { filename: "two.pdf", data: maxFile }] }];
-  assert.equal(chatSchema.safeParse({ messages: atLimit }).success, false, "Per-message file count and combined limit remain enforced");
-  assert.equal(chatSchema.safeParse({ messages: [{ role: "user", content: "third", files: [{ filename: "notes.txt", data: extraFile }] }] }).success, true);
+  const atLimit = Array.from({ length: 4 }, (_, index) => ({ role: "user" as const, content: `message ${index}`, files: [{ filename: "one.pdf", data: maxFile }, { filename: "two.pdf", data: maxFile }] }));
+  assert.equal(chatSchema.safeParse({ messages: atLimit }).success, true, "Exactly 32 MiB of decoded files should be accepted");
+  const overLimit = [...atLimit, { role: "user" as const, content: "extra", files: [{ filename: "notes.txt", data: extraFile }] }];
+  assert.equal(chatSchema.safeParse({ messages: overLimit }).success, false, "More than 32 MiB of decoded files should be rejected");
 });
