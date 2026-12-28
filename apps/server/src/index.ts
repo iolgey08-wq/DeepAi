@@ -13,6 +13,7 @@ import { Pool, type PoolClient } from "pg";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fitConversationToInputBudget, getAssistantInstructions } from "./assistant-engine.js";
 import { BoundedCache } from "./bounded-cache.js";
+import { withTransaction } from "./database-transaction.js";
 import { ConcurrencyGate } from "./concurrency-gate.js";
 import { createOwnerToken, createSessionToken, verifyOwnerToken, verifySessionToken } from "./session-security.js";
 
@@ -596,23 +597,22 @@ app.put("/api/projects", conversationWriteLimiter, express.json({ limit: "64kb" 
     return res.status(503).json({ error: "Не удалось подключиться к хранилищу проектов. Попробуйте позже." });
   }
   try {
-    await client.query("BEGIN");
-    const ids = parsed.data.projects.map((project) => project.id);
-    await client.query("DELETE FROM deepai_projects WHERE owner_key = $1 AND NOT (project_id = ANY($2::uuid[]))", [ownerKey, ids]);
-    for (const project of parsed.data.projects) {
-      await client.query(
-        `INSERT INTO deepai_projects (owner_key, project_id, name, created_at) VALUES ($1, $2, $3, to_timestamp($4 / 1000.0))
-         ON CONFLICT (owner_key, project_id) DO UPDATE SET name = EXCLUDED.name`,
-        [ownerKey, project.id, project.name, project.createdAt]
-      );
-    }
-    await client.query("COMMIT");
+    await withTransaction(client, async () => {
+      const ids = parsed.data.projects.map((project) => project.id);
+      await client.query("DELETE FROM deepai_projects WHERE owner_key = $1 AND NOT (project_id = ANY($2::uuid[]))", [ownerKey, ids]);
+      for (const project of parsed.data.projects) {
+        await client.query(
+          `INSERT INTO deepai_projects (owner_key, project_id, name, created_at) VALUES ($1, $2, $3, to_timestamp($4 / 1000.0))
+           ON CONFLICT (owner_key, project_id) DO UPDATE SET name = EXCLUDED.name`,
+          [ownerKey, project.id, project.name, project.createdAt]
+        );
+      }
+    });
     return res.json({ ok: true, persistent: true });
   } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
     logRequestError("web_projects.save", error, res.locals.requestId);
     return res.status(503).json({ error: "Не удалось сохранить проекты" });
-  } finally { client.release(); }
+  }
 });
 app.get("/api/conversations", async (req, res) => {
   const prefix = `${webOwnerKey(req, res)}:`;
@@ -656,30 +656,27 @@ app.put("/api/conversations/:id", conversationWriteLimiter, express.json({ limit
       return res.status(503).json({ error: "Не удалось подключиться к хранилищу истории. Попробуйте позже." });
     }
     try {
-      await client.query("BEGIN");
-      await client.query(
-        `INSERT INTO deepai_conversations (channel, conversation_id, title, project_id, messages, updated_at)
-         VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
-         ON CONFLICT (channel, conversation_id)
-         DO UPDATE SET title = COALESCE(EXCLUDED.title, deepai_conversations.title), project_id = EXCLUDED.project_id, messages = EXCLUDED.messages, updated_at = NOW()`,
-        ["web", key, parsed.data.title ?? null, parsed.data.projectId ?? null, JSON.stringify(parsed.data.messages)]
-      );
-      await client.query(
-        `DELETE FROM deepai_conversations
-         WHERE channel = $1 AND conversation_id IN (
-           SELECT conversation_id FROM deepai_conversations
-           WHERE channel = $1 AND conversation_id LIKE $2
-           ORDER BY updated_at DESC, conversation_id DESC OFFSET 30
-         )`,
-        ["web", `${webOwnerKey(req, res)}:%`]
-      );
-      await client.query("COMMIT");
+      await withTransaction(client, async () => {
+        await client.query(
+          `INSERT INTO deepai_conversations (channel, conversation_id, title, project_id, messages, updated_at)
+           VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
+           ON CONFLICT (channel, conversation_id)
+           DO UPDATE SET title = COALESCE(EXCLUDED.title, deepai_conversations.title), project_id = EXCLUDED.project_id, messages = EXCLUDED.messages, updated_at = NOW()`,
+          ["web", key, parsed.data.title ?? null, parsed.data.projectId ?? null, JSON.stringify(parsed.data.messages)]
+        );
+        await client.query(
+          `DELETE FROM deepai_conversations
+           WHERE channel = $1 AND conversation_id IN (
+             SELECT conversation_id FROM deepai_conversations
+             WHERE channel = $1 AND conversation_id LIKE $2
+             ORDER BY updated_at DESC, conversation_id DESC OFFSET 30
+           )`,
+          ["web", `${webOwnerKey(req, res)}:%`]
+        );
+      });
     } catch (error) {
-      await client.query("ROLLBACK").catch(() => undefined);
       logRequestError("web_history.save", error, res.locals.requestId);
       return res.status(503).json({ error: "Не удалось сохранить диалог в базе данных" });
-    } finally {
-      client.release();
     }
   } else if (!cacheWebHistory(key, parsed.data.messages)) {
     return res.status(413).json({ error: "Диалог слишком велик для временного хранилища сервера" });
@@ -700,27 +697,24 @@ app.delete("/api/conversations/:id", async (req, res) => {
       return res.status(503).json({ error: "Не удалось удалить диалог из базы данных" });
     }
     try {
-      await client.query("BEGIN");
-      await client.query("DELETE FROM deepai_conversations WHERE channel = $1 AND conversation_id = $2", ["web", key]);
-      const ownerKey = webOwnerKey(req, res);
-      await client.query(
-        `UPDATE deepai_preferences
-         SET pinned_conversation_ids = COALESCE(
-           (SELECT jsonb_agg(pin.value)
-            FROM jsonb_array_elements_text(pinned_conversation_ids) AS pin(value)
-            WHERE pin.value <> $2),
-           '[]'::jsonb
-         ), updated_at = NOW()
-         WHERE owner_key = $1`,
-        [ownerKey, id.data]
-      );
-      await client.query("COMMIT");
+      await withTransaction(client, async () => {
+        await client.query("DELETE FROM deepai_conversations WHERE channel = $1 AND conversation_id = $2", ["web", key]);
+        const ownerKey = webOwnerKey(req, res);
+        await client.query(
+          `UPDATE deepai_preferences
+           SET pinned_conversation_ids = COALESCE(
+             (SELECT jsonb_agg(pin.value)
+              FROM jsonb_array_elements_text(pinned_conversation_ids) AS pin(value)
+              WHERE pin.value <> $2),
+             '[]'::jsonb
+           ), updated_at = NOW()
+           WHERE owner_key = $1`,
+          [ownerKey, id.data]
+        );
+      });
     } catch (error) {
-      await client.query("ROLLBACK").catch(() => undefined);
       logRequestError("web_history.delete", error, res.locals.requestId);
       return res.status(503).json({ error: "Не удалось удалить диалог из базы данных" });
-    } finally {
-      client.release();
     }
   }
   deleteCachedWebHistory(key);
