@@ -275,7 +275,7 @@ app.get("/api/auth/me", async (req, res) => {
 app.post("/api/auth/change-password", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
   const accountId = getAccountId(req);
   const cookie = req.headers.cookie ?? "";
-  const token = cookie.match(/(?:^|;\s*)deepai_account=([^;]+)/)?.[1] ?? "";
+  const token = cookie.match(/(?:^|;\\s*)deepai_account=([^;]+)/)?.[1] ?? "";
   const tokenVersion = getAccountSessionVersion(token, sessionSecret);
   if (!accountId || !database || !await databaseReady || tokenVersion === null) {
     return res.status(401).json({ error: "Требуется активный аккаунт DeepAi" });
@@ -290,48 +290,43 @@ app.post("/api/auth/change-password", express.json({ limit: "16kb" }), loginLimi
     logRequestError("auth.change_password.connect", error, res.locals.requestId);
     return res.status(503).json({ error: "Не удалось изменить пароль. Попробуйте позже." });
   }
-  let committed = false;
   try {
-    await client.query("BEGIN");
-    const result = await client.query(
-      "SELECT password_hash, session_version FROM deepai_users WHERE id = $1 AND status = 'active' FOR UPDATE",
-      [accountId]
-    );
-    const user = result.rows[0] as { password_hash?: string; session_version?: number } | undefined;
-    if (!user?.password_hash || Number(user.session_version) !== tokenVersion) {
-      await client.query("ROLLBACK");
-      return res.status(401).json({ error: "Аккаунт недоступен. Войдите снова." });
-    }
-    if (!(await verifyPassword(currentPassword, user.password_hash))) {
-      await client.query("ROLLBACK");
-      return res.status(401).json({ error: "Текущий пароль указан неверно" });
-    }
-    const passwordHash = await hashPassword(newPassword);
-    const updated = await client.query(
-      "UPDATE deepai_users SET password_hash = $1, session_version = session_version + 1, updated_at = NOW() WHERE id = $2 AND status = 'active' RETURNING session_version",
-      [passwordHash, accountId]
-    );
-    const nextVersion = Number(updated.rows[0]?.session_version);
-    if (!Number.isSafeInteger(nextVersion)) throw new Error("Unable to rotate account sessions");
-    await client.query("COMMIT");
-    committed = true;
+    const outcome = await withTransaction(client, async () => {
+      const result = await client.query(
+        "SELECT password_hash, session_version FROM deepai_users WHERE id = $1 AND status = 'active' FOR UPDATE",
+        [accountId]
+      );
+      const user = result.rows[0] as { password_hash?: string; session_version?: number } | undefined;
+      if (!user?.password_hash || Number(user.session_version) !== tokenVersion) {
+        return { ok: false as const, status: 401, error: "Аккаунт недоступен. Войдите снова." };
+      }
+      if (!(await verifyPassword(currentPassword, user.password_hash))) {
+        return { ok: false as const, status: 401, error: "Текущий пароль указан неверно" };
+      }
+      const passwordHash = await hashPassword(newPassword);
+      const updated = await client.query(
+        "UPDATE deepai_users SET password_hash = $1, session_version = session_version + 1, updated_at = NOW() WHERE id = $2 AND status = 'active' RETURNING session_version",
+        [passwordHash, accountId]
+      );
+      const nextVersion = Number(updated.rows[0]?.session_version);
+      if (!Number.isSafeInteger(nextVersion)) throw new Error("Unable to rotate account sessions");
+      return { ok: true as const, nextVersion };
+    });
+    if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
     const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-    const accountCookie = "deepai_account=" + createAccountSessionToken(accountId, sessionSecret, Date.now(), nextVersion) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
+    const accountCookie = "deepai_account=" + createAccountSessionToken(accountId, sessionSecret, Date.now(), outcome.nextVersion) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
     res.setHeader("Set-Cookie", accountCookie);
     return res.json({ ok: true, message: "Пароль изменён" });
   } catch (error) {
-    if (!committed) await client.query("ROLLBACK").catch(() => undefined);
     logRequestError("auth.change_password", error, res.locals.requestId);
     return res.status(503).json({ error: "Не удалось изменить пароль. Попробуйте позже." });
-  } finally {
-    client.release();
   }
 });
 
 app.post("/api/auth/delete-account", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
   const accountId = getAccountId(req);
   const cookie = req.headers.cookie ?? "";
-  const token = cookie.match(/(?:^|;\s*)deepai_account=([^;]+)/)?.[1] ?? "";
+  const token = cookie.match(/(?:^|;\\s*)deepai_account=([^;]+)/)?.[1] ?? "";
   const tokenVersion = getAccountSessionVersion(token, sessionSecret);
   const password = typeof req.body?.password === "string" && req.body.password.length <= 256 ? req.body.password : "";
   if (!accountId || !database || !await databaseReady || tokenVersion === null || !password) {
@@ -345,29 +340,29 @@ app.post("/api/auth/delete-account", express.json({ limit: "16kb" }), loginLimit
     return res.status(503).json({ error: "Не удалось удалить аккаунт и его данные. Попробуйте позже." });
   }
   try {
-    await client.query("BEGIN");
-    const result = await client.query(
-      "SELECT password_hash, session_version FROM deepai_users WHERE id = $1 AND status = 'active' FOR UPDATE",
-      [accountId]
-    );
-    const user = result.rows[0] as { password_hash?: string; session_version?: number } | undefined;
-    if (!user?.password_hash || Number(user.session_version) !== tokenVersion) {
-      await client.query("ROLLBACK");
-      return res.status(401).json({ error: "Аккаунт недоступен. Войдите снова." });
-    }
-    if (!(await verifyPassword(password, user.password_hash))) {
-      await client.query("ROLLBACK");
-      return res.status(401).json({ error: "Неверный пароль" });
-    }
-    const ownerKey = createWebOwnerKey(accountId, null, "");
-    await client.query(
-      "DELETE FROM deepai_conversations WHERE channel = $1 AND left(conversation_id, length($2)) = $2",
-      ["web", `${ownerKey}:`]
-    );
-    await client.query("DELETE FROM deepai_projects WHERE owner_key = $1", [ownerKey]);
-    await client.query("DELETE FROM deepai_preferences WHERE owner_key = $1", [ownerKey]);
-    await client.query("DELETE FROM deepai_users WHERE id = $1", [accountId]);
-    await client.query("COMMIT");
+    const outcome = await withTransaction(client, async () => {
+      const result = await client.query(
+        "SELECT password_hash, session_version FROM deepai_users WHERE id = $1 AND status = 'active' FOR UPDATE",
+        [accountId]
+      );
+      const user = result.rows[0] as { password_hash?: string; session_version?: number } | undefined;
+      if (!user?.password_hash || Number(user.session_version) !== tokenVersion) {
+        return { ok: false as const, status: 401, error: "Аккаунт недоступен. Войдите снова." };
+      }
+      if (!(await verifyPassword(password, user.password_hash))) {
+        return { ok: false as const, status: 401, error: "Неверный пароль" };
+      }
+      const ownerKey = createWebOwnerKey(accountId, null, "");
+      await client.query(
+        "DELETE FROM deepai_conversations WHERE channel = $1 AND left(conversation_id, length($2)) = $2",
+        ["web", `${ownerKey}:`]
+      );
+      await client.query("DELETE FROM deepai_projects WHERE owner_key = $1", [ownerKey]);
+      await client.query("DELETE FROM deepai_preferences WHERE owner_key = $1", [ownerKey]);
+      await client.query("DELETE FROM deepai_users WHERE id = $1", [accountId]);
+      return { ok: true as const };
+    });
+    if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
     const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
     res.setHeader("Set-Cookie", [
       "deepai_account=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + secure,
@@ -375,11 +370,8 @@ app.post("/api/auth/delete-account", express.json({ limit: "16kb" }), loginLimit
     ]);
     return res.json({ ok: true });
   } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
     logRequestError("auth.delete_account", error, res.locals.requestId);
     return res.status(503).json({ error: "Не удалось удалить аккаунт и его данные. Попробуйте позже." });
-  } finally {
-    client.release();
   }
 });
 
