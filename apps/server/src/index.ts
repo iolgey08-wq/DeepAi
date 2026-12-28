@@ -837,7 +837,10 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
 
 app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "Некорректный формат сообщений" });
+  if (!parsed.success) {
+    console.warn(JSON.stringify({ level: "warn", scope: "chat.validation", requestId: res.locals.requestId, issues: parsed.error.issues.map((issue) => ({ path: issue.path.map(String), code: issue.code, message: issue.message })) }));
+    return res.status(400).json({ error: "Некорректный формат сообщений", requestId: res.locals.requestId });
+  }
   if (!qwen) return res.status(503).json({ error: "QWEN_API_KEY is not configured on the server" });
   if (parsed.data.webSearch || parsed.data.codeInterpreter || parsed.data.messages.some((m) => m.files?.length || m.images?.length || m.audio || m.video)) return res.status(501).json({ error: "В Qwen-only версии пока доступны только текстовые сообщения; инструменты и вложения отключены." });
   const fitted = fitConversationToInputBudget(parsed.data.messages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
