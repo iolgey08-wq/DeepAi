@@ -20,6 +20,7 @@ import { createAccountSessionToken, createAdminSessionToken, hashPassword, isVal
 import { chatSchema, conversationMessagesSchema, imageGenerationSchema, messageSchema, type ChatMessage } from "./request-validation.js";
 import { extractDocumentAttachments } from "./document-extraction.js";
 import { preferenceSchema } from "./preferences-validation.js";
+import { createWebOwnerKey } from "./web-owner-key.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -449,10 +450,8 @@ function deleteCachedWebHistory(key: string) {
 }
 function webOwnerKey(req: express.Request, res: express.Response) {
   const accountId = getAccountId(req);
-  if (accountId) return createHash("sha256").update("account:" + accountId).digest("hex").slice(0, 24);
   const ownerId = res.locals.ownerId ?? getOwnerId(req);
-  if (ownerId) return createHash("sha256").update(ownerId).digest("hex").slice(0, 24);
-  return createHash("sha256").update(currentUsageKey(req)).digest("hex").slice(0, 24);
+  return createWebOwnerKey(accountId, ownerId, currentUsageKey(req));
 }
 function webConversationKey(req: express.Request, id: string, res: express.Response) {
   return `${webOwnerKey(req, res)}:${id}`;
