@@ -532,7 +532,7 @@ app.get("/api/conversations", async (req, res) => {
         "SELECT conversation_id, title, project_id, messages, updated_at FROM deepai_conversations WHERE channel = $1 AND conversation_id LIKE $2 ORDER BY updated_at DESC LIMIT 30",
         ["web", `${prefix}%`]
       );
-      return res.json({ conversations: result.rows.map((row) => ({
+      return res.json({ persistent: true, conversations: result.rows.map((row) => ({
         id: String(row.conversation_id).slice(prefix.length),
         title: typeof row.title === "string" ? row.title : undefined,
         projectId: typeof row.project_id === "string" ? row.project_id : null,
