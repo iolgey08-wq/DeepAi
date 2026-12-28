@@ -144,6 +144,41 @@ export default function App() {
     fetch("/api/auth/status")
       .then((response) => response.json())
       .then((data: { required: boolean; authenticated: boolean; mode?: string }) => {
+        const isAccountSession = data.mode === "accounts" && data.authenticated;
+        if (isAccountSession) {
+          // A persisted account cookie can restore a session without running
+          // the login handler. Never hydrate account data from shared browser
+          // storage before loading this account's server-side records.
+          if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
+          historyLoaded.current = false;
+          projectsLoaded.current = false;
+          projectsPersistent.current = false;
+          preferencesLoaded.current = false;
+          preferencesPersistent.current = false;
+          setConversations([]);
+          setProjects([]);
+          setSelectedProjectId(null);
+          setPinnedConversationIds([]);
+          setMessages([]);
+          setHistoryQuery("");
+          setConversationSearchQuery("");
+          setConversationSearchOpen(false);
+          setPendingFiles([]);
+          setDraft("");
+          setTemporaryChat(false);
+          setActiveConversationId(crypto.randomUUID());
+          setTheme("dark");
+          setSyncWarning("");
+          setAccountEmail("");
+          try {
+            localStorage.removeItem("deepai-conversations");
+            localStorage.removeItem("deepai-chat-history");
+            localStorage.removeItem("deepai-projects");
+            localStorage.removeItem("deepai-pinned-conversations");
+            localStorage.removeItem("deepai-active-conversation");
+            localStorage.removeItem("deepai-theme");
+          } catch { /* Local cache may be unavailable */ }
+        }
         setAuthRequired(data.required);
         setAuthenticated(data.authenticated);
         setAccountMode(data.mode === "accounts");
