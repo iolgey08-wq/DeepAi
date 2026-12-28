@@ -953,8 +953,37 @@ export default function App() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Не удалось удалить аккаунт");
       setDeleteAccountPassword("");
+      setCurrentAccountPassword("");
+      setNewAccountPassword("");
       setSettingsOpen(false);
       await logout();
+      // The delete endpoint already revoked the account cookie. Keep the UI
+      // signed out even if the follow-up logout request cannot reach the server.
+      setAuthenticated(false);
+      setAccountEmail("");
+      setConversations([]);
+      setProjects([]);
+      setSelectedProjectId(null);
+      setPinnedConversationIds([]);
+      setMessages([]);
+      setHistoryQuery("");
+      setConversationSearchQuery("");
+      setConversationSearchOpen(false);
+      setPendingFiles([]);
+      setDraft("");
+      setActiveConversationId(crypto.randomUUID());
+      historyLoaded.current = false;
+      projectsLoaded.current = false;
+      projectsPersistent.current = false;
+      preferencesLoaded.current = false;
+      preferencesPersistent.current = false;
+      try {
+        localStorage.removeItem("deepai-conversations");
+        localStorage.removeItem("deepai-chat-history");
+        localStorage.removeItem("deepai-projects");
+        localStorage.removeItem("deepai-pinned-conversations");
+        localStorage.removeItem("deepai-active-conversation");
+      } catch { /* Local cache may be unavailable */ }
       window.alert("Аккаунт и его серверные данные удалены.");
     } catch (error) {
       setAccountMessage(error instanceof Error ? error.message : "Ошибка удаления аккаунта");
