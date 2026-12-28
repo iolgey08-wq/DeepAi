@@ -648,15 +648,23 @@ app.put("/api/conversations/:id", conversationWriteLimiter, express.json({ limit
   if (!id.success || !parsed.success) return res.status(400).json({ error: "Некорректный диалог" });
   const key = webConversationKey(req, id.data, res);
   if (database && await databaseReady) {
+    let client: PoolClient;
     try {
-      await database.query(
+      client = await database.connect();
+    } catch (error) {
+      logRequestError("web_history.save.connect", error, res.locals.requestId);
+      return res.status(503).json({ error: "Не удалось подключиться к хранилищу истории. Попробуйте позже." });
+    }
+    try {
+      await client.query("BEGIN");
+      await client.query(
         `INSERT INTO deepai_conversations (channel, conversation_id, title, project_id, messages, updated_at)
          VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
          ON CONFLICT (channel, conversation_id)
          DO UPDATE SET title = COALESCE(EXCLUDED.title, deepai_conversations.title), project_id = EXCLUDED.project_id, messages = EXCLUDED.messages, updated_at = NOW()`,
         ["web", key, parsed.data.title ?? null, parsed.data.projectId ?? null, JSON.stringify(parsed.data.messages)]
       );
-      await database.query(
+      await client.query(
         `DELETE FROM deepai_conversations
          WHERE channel = $1 AND conversation_id IN (
            SELECT conversation_id FROM deepai_conversations
@@ -665,9 +673,13 @@ app.put("/api/conversations/:id", conversationWriteLimiter, express.json({ limit
          )`,
         ["web", `${webOwnerKey(req, res)}:%`]
       );
+      await client.query("COMMIT");
     } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
       logRequestError("web_history.save", error, res.locals.requestId);
       return res.status(503).json({ error: "Не удалось сохранить диалог в базе данных" });
+    } finally {
+      client.release();
     }
   } else if (!cacheWebHistory(key, parsed.data.messages)) {
     return res.status(413).json({ error: "Диалог слишком велик для временного хранилища сервера" });
