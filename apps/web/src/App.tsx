@@ -1037,6 +1037,32 @@ export default function App() {
         const importedPins = data.pinnedConversationIds.filter((id): id is string => typeof id === "string" && importedConversations.some((item) => item.id === id));
         setPinnedConversationIds((current) => [...new Set([...current, ...importedPins])].slice(0, 30));
       }
+      let syncedConversations = 0;
+      let serverHistoryTemporary = false;
+      if (accountMode && historyLoaded.current) {
+        for (const conversation of importedConversations) {
+          if (generation !== accountSyncGeneration.current) return;
+          const response = await fetch(`/api/conversations/${encodeURIComponent(conversation.id)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: conversation.title,
+              projectId: conversation.projectId ?? null,
+              messages: conversation.messages
+            })
+          });
+          if (generation !== accountSyncGeneration.current) return;
+          if (!response.ok) throw new Error("Не удалось сохранить импортированную историю на сервере");
+          const result = await response.json() as { persistent?: boolean };
+          if (result.persistent === false) serverHistoryTemporary = true;
+          syncedConversations++;
+        }
+        if (serverHistoryTemporary) {
+          setSyncWarning("Импортированная история сохранена только во временном хранилище сервера. Постоянная база данных не подключена.");
+        } else if (syncedConversations) {
+          setSyncWarning("");
+        }
+      }
       const preferences = data.preferences;
       if (preferences && typeof preferences === "object" && !Array.isArray(preferences)) {
         const importedPreferences = preferences as Record<string, unknown>;
@@ -1046,7 +1072,10 @@ export default function App() {
       const cleanupNotice = removedAttachments || skippedMessages
         ? " Удалено неподдерживаемых вложений: " + removedAttachments + "; пропущено пустых или некорректных сообщений: " + skippedMessages + "."
         : "";
-      window.alert("Импорт завершён. Диалогов: " + importedConversations.length + ", проектов: " + importedProjects.length + ". Совпадающие ID обновлены." + cleanupNotice);
+      const syncNotice = accountMode && importedConversations.length
+        ? " На сервер отправлено диалогов: " + syncedConversations + "."
+        : "";
+      window.alert("Импорт завершён. Диалогов: " + importedConversations.length + ", проектов: " + importedProjects.length + ". Совпадающие ID обновлены." + syncNotice + cleanupNotice);
       setSettingsOpen(false);
     } catch (error) {
       window.alert(error instanceof Error ? "Не удалось импортировать данные: " + error.message : "Не удалось прочитать файл импорта.");
