@@ -436,8 +436,16 @@ export default function App() {
     await fetch("/api/admin/lock", { method: "POST" }).catch(() => undefined);
   }
 
-  useEffect(() => { try { localStorage.setItem("deepai-pinned-conversations", JSON.stringify(pinnedConversationIds)); } catch { /* Optional preference */ } }, [pinnedConversationIds]);
-  useEffect(() => { try { localStorage.setItem("deepai-projects", JSON.stringify(projects)); } catch { /* Optional preference */ } }, [projects]);
+  useEffect(() => {
+    // Never persist account-scoped pins in a browser-wide cache.
+    if (authChecking || accountMode) return;
+    try { localStorage.setItem("deepai-pinned-conversations", JSON.stringify(pinnedConversationIds)); } catch { /* Optional preference */ }
+  }, [authChecking, accountMode, pinnedConversationIds]);
+  useEffect(() => {
+    // Account projects are synchronized through the authenticated API.
+    if (authChecking || accountMode) return;
+    try { localStorage.setItem("deepai-projects", JSON.stringify(projects)); } catch { /* Optional preference */ }
+  }, [authChecking, accountMode, projects]);
   useEffect(() => {
     if (authChecking || (authRequired && !authenticated) || projectsLoaded.current) return;
     let cancelled = false;
