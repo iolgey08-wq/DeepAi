@@ -907,7 +907,9 @@ export default function App() {
         if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
         historyLoaded.current = false;
         projectsLoaded.current = false;
+        projectsPersistent.current = false;
         preferencesLoaded.current = false;
+        preferencesPersistent.current = false;
         setConversations([]);
         setProjects([]);
         setSelectedProjectId(null);
