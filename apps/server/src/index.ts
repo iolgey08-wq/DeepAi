@@ -273,27 +273,57 @@ app.get("/api/auth/me", async (req, res) => {
 
 app.post("/api/auth/change-password", express.json({ limit: "16kb" }), loginLimiter, async (req, res) => {
   const accountId = getAccountId(req);
-  if (!accountId || !database || !await databaseReady || !await accountIsActive(req)) return res.status(401).json({ error: "Требуется активный аккаунт DeepAi" });
+  const cookie = req.headers.cookie ?? "";
+  const token = cookie.match(/(?:^|;\\s*)deepai_account=([^;]+)/)?.[1] ?? "";
+  const tokenVersion = getAccountSessionVersion(token, sessionSecret);
+  if (!accountId || !database || !await databaseReady || tokenVersion === null) {
+    return res.status(401).json({ error: "Требуется активный аккаунт DeepAi" });
+  }
   const currentPassword = typeof req.body?.currentPassword === "string" && req.body.currentPassword.length <= 256 ? req.body.currentPassword : "";
   const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
   if (newPassword.length < 10 || newPassword.length > 256) return res.status(400).json({ error: "Новый пароль должен содержать от 10 до 256 символов" });
+  let client: PoolClient;
   try {
-    const result = await database.query("SELECT password_hash, session_version FROM deepai_users WHERE id = $1 AND status = 'active' LIMIT 1", [accountId]);
+    client = await database.connect();
+  } catch (error) {
+    logRequestError("auth.change_password.connect", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось изменить пароль. Попробуйте позже." });
+  }
+  let committed = false;
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      "SELECT password_hash, session_version FROM deepai_users WHERE id = $1 AND status = 'active' FOR UPDATE",
+      [accountId]
+    );
     const user = result.rows[0] as { password_hash?: string; session_version?: number } | undefined;
-    if (!user?.password_hash || !(await verifyPassword(currentPassword, user.password_hash))) {
+    if (!user?.password_hash || Number(user.session_version) !== tokenVersion) {
+      await client.query("ROLLBACK");
+      return res.status(401).json({ error: "Аккаунт недоступен. Войдите снова." });
+    }
+    if (!(await verifyPassword(currentPassword, user.password_hash))) {
+      await client.query("ROLLBACK");
       return res.status(401).json({ error: "Текущий пароль указан неверно" });
     }
     const passwordHash = await hashPassword(newPassword);
-    const updated = await database.query("UPDATE deepai_users SET password_hash = $1, session_version = session_version + 1, updated_at = NOW() WHERE id = $2 RETURNING session_version", [passwordHash, accountId]);
+    const updated = await client.query(
+      "UPDATE deepai_users SET password_hash = $1, session_version = session_version + 1, updated_at = NOW() WHERE id = $2 AND status = 'active' RETURNING session_version",
+      [passwordHash, accountId]
+    );
     const nextVersion = Number(updated.rows[0]?.session_version);
     if (!Number.isSafeInteger(nextVersion)) throw new Error("Unable to rotate account sessions");
+    await client.query("COMMIT");
+    committed = true;
     const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
     const accountCookie = "deepai_account=" + createAccountSessionToken(accountId, sessionSecret, Date.now(), nextVersion) + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800" + secure;
     res.setHeader("Set-Cookie", accountCookie);
     return res.json({ ok: true, message: "Пароль изменён" });
   } catch (error) {
+    if (!committed) await client.query("ROLLBACK").catch(() => undefined);
     logRequestError("auth.change_password", error, res.locals.requestId);
     return res.status(503).json({ error: "Не удалось изменить пароль. Попробуйте позже." });
+  } finally {
+    client.release();
   }
 });
 
