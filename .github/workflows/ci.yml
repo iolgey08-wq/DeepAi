@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, feature/deepai-web-foundation]
+    branches: [main, feature/deepai-web-foundation, feature/qwen-only-provider]
   pull_request:
-    branches: [main]
+    branches: [main, feature/deepai-web-foundation]
   workflow_dispatch:
 
 jobs:
