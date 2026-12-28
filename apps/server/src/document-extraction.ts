@@ -8,7 +8,7 @@ function decodeText(dataUrl: string) {
   const encoded = dataUrl.slice(dataUrl.indexOf(",") + 1);
   const bytes = Buffer.from(encoded, "base64");
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\\uFEFF/, "");
   } catch {
     throw new Error("TXT-файл должен быть сохранён в кодировке UTF-8.");
   }
@@ -18,24 +18,29 @@ async function extractPdf(dataUrl: string) {
   const encoded = dataUrl.slice(dataUrl.indexOf(",") + 1);
   const bytes = new Uint8Array(Buffer.from(encoded, "base64"));
   const task = getDocument({ data: bytes, useSystemFonts: true });
-  const pdf = await task.promise;
   try {
+    const pdf = await task.promise;
     if (pdf.numPages > MAX_PDF_PAGES) throw new Error(`PDF содержит слишком много страниц (максимум ${MAX_PDF_PAGES}).`);
     const pages: string[] = [];
     let total = 0;
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      const pageText = content.items.map((item) => "str" in item ? item.str : "").join(" ").replace(/\s+/g, " ").trim();
+      const pageText = content.items.map((item) => "str" in item ? item.str : "").join(" ").replace(/\\s+/g, " ").trim();
       if (pageText) pages.push(pageText);
       total += pageText.length;
       if (total > MAX_EXTRACTED_CHARS) throw new Error("В PDF слишком много текста для одного запроса.");
     }
-    const result = pages.join("\n\n");
+    const result = pages.join("\\n\\n");
     if (!result.trim()) throw new Error("В PDF не найден текст. Возможно, это скан без текстового слоя.");
     return result;
+  } catch (error) {
+    if (error instanceof Error && /^(PDF содержит слишком много страниц|В PDF слишком много текста|В PDF не найден текст)/.test(error.message)) {
+      throw error;
+    }
+    throw new Error("Не удалось прочитать PDF. Проверьте, что файл не повреждён и не защищён паролем.");
   } finally {
-    await pdf.destroy();
+    await task.destroy().catch(() => undefined);
   }
 }
 
@@ -55,11 +60,11 @@ export async function extractDocumentAttachments(messages: ChatMessage[]): Promi
           ? await extractPdf(file.data)
           : "";
       if (!extracted.trim()) throw new Error(`В файле «${file.filename}» нет доступного текста.`);
-      documents.push(`[Содержимое документа: ${file.filename}]\n${extracted.slice(0, MAX_EXTRACTED_CHARS)}`);
+      documents.push(`[Содержимое документа: ${file.filename}]\\n${extracted.slice(0, MAX_EXTRACTED_CHARS)}`);
     }
     output.push({
       ...message,
-      content: [message.content, ...documents].filter(Boolean).join("\n\n"),
+      content: [message.content, ...documents].filter(Boolean).join("\\n\\n"),
       files: undefined
     });
   }
