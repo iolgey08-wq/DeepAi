@@ -456,13 +456,14 @@ function webOwnerKey(req: express.Request, res: express.Response) {
 function webConversationKey(req: express.Request, id: string, res: express.Response) {
   return `${webOwnerKey(req, res)}:${id}`;
 }
-const preferenceSchema = z.object({ theme: z.enum(["dark", "light"]) });
+const preferenceSchema = z.object({ theme: z.enum(["dark", "light"]), pinnedConversationIds: z.array(z.string().uuid()).max(1000).optional() });
 app.get("/api/preferences", async (req, res) => {
   if (!database) return res.json({ theme: "dark", persistent: false });
   if (!await databaseReady) return res.status(503).json({ error: "Хранилище настроек временно недоступно" });
   try {
-    const result = await database.query("SELECT theme FROM deepai_preferences WHERE owner_key = $1 LIMIT 1", [webOwnerKey(req, res)]);
-    return res.json({ theme: result.rows[0]?.theme === "light" ? "light" : "dark", persistent: true });
+    const result = await database.query("SELECT theme, pinned_conversation_ids FROM deepai_preferences WHERE owner_key = $1 LIMIT 1", [webOwnerKey(req, res)]);
+    const storedPins = result.rows[0]?.pinned_conversation_ids;
+    return res.json({ theme: result.rows[0]?.theme === "light" ? "light" : "dark", pinnedConversationIds: Array.isArray(storedPins) ? storedPins.filter((id: unknown): id is string => typeof id === "string") : [], persistent: true });
   } catch (error) {
     logRequestError("preferences.load", error, res.locals.requestId);
     return res.status(503).json({ error: "Не удалось загрузить настройки" });
@@ -475,8 +476,8 @@ app.put("/api/preferences", conversationWriteLimiter, express.json({ limit: "8kb
   if (!parsed.success) return res.status(400).json({ error: "Некорректные настройки" });
   try {
     await database.query(
-      "INSERT INTO deepai_preferences (owner_key, theme) VALUES ($1, $2) ON CONFLICT (owner_key) DO UPDATE SET theme = EXCLUDED.theme, updated_at = NOW()",
-      [webOwnerKey(req, res), parsed.data.theme]
+      "INSERT INTO deepai_preferences (owner_key, theme, pinned_conversation_ids) VALUES ($1, $2, $3::jsonb) ON CONFLICT (owner_key) DO UPDATE SET theme = EXCLUDED.theme, pinned_conversation_ids = CASE WHEN $4::boolean THEN EXCLUDED.pinned_conversation_ids ELSE deepai_preferences.pinned_conversation_ids END, updated_at = NOW()",
+      [webOwnerKey(req, res), parsed.data.theme, JSON.stringify(parsed.data.pinnedConversationIds ?? []), parsed.data.pinnedConversationIds !== undefined]
     );
     return res.json({ ok: true, persistent: true });
   } catch (error) {
@@ -645,6 +646,7 @@ const databaseReady = database
       await database!.query("CREATE INDEX IF NOT EXISTS deepai_projects_owner_created_idx ON deepai_projects (owner_key, created_at DESC)");
       await database!.query("CREATE TABLE IF NOT EXISTS deepai_preferences (owner_key TEXT PRIMARY KEY, theme TEXT NOT NULL DEFAULT 'dark' CHECK (theme IN ('dark', 'light')), model_id TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
       await database!.query("ALTER TABLE deepai_preferences ADD COLUMN IF NOT EXISTS model_id TEXT");
+       await database!.query("ALTER TABLE deepai_preferences ADD COLUMN IF NOT EXISTS pinned_conversation_ids JSONB NOT NULL DEFAULT '[]'::jsonb");
       return true;
     }).catch((error) => {
       logRequestError("database.initialize", error, "system");
