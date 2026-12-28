@@ -9,7 +9,7 @@ import { z } from "zod";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fitConversationToInputBudget, getAssistantInstructions } from "./assistant-engine.js";
 import { BoundedCache } from "./bounded-cache.js";
@@ -306,7 +306,13 @@ app.post("/api/auth/delete-account", express.json({ limit: "16kb" }), loginLimit
   if (!accountId || !database || !await databaseReady || tokenVersion === null || !password) {
     return res.status(401).json({ error: "Требуется активный аккаунт и подтверждение паролем" });
   }
-  const client = await database.connect();
+  let client: PoolClient;
+  try {
+    client = await database.connect();
+  } catch (error) {
+    logRequestError("auth.delete_account.connect", error, res.locals.requestId);
+    return res.status(503).json({ error: "Не удалось удалить аккаунт и его данные. Попробуйте позже." });
+  }
   try {
     await client.query("BEGIN");
     const result = await client.query(
@@ -323,7 +329,10 @@ app.post("/api/auth/delete-account", express.json({ limit: "16kb" }), loginLimit
       return res.status(401).json({ error: "Неверный пароль" });
     }
     const ownerKey = createWebOwnerKey(accountId, null, "");
-    await client.query("DELETE FROM deepai_conversations WHERE channel = $1 AND conversation_id LIKE $2", ["web", `${ownerKey}:%`]);
+    await client.query(
+      "DELETE FROM deepai_conversations WHERE channel = $1 AND left(conversation_id, length($2)) = $2",
+      ["web", `${ownerKey}:`]
+    );
     await client.query("DELETE FROM deepai_projects WHERE owner_key = $1", [ownerKey]);
     await client.query("DELETE FROM deepai_preferences WHERE owner_key = $1", [ownerKey]);
     await client.query("DELETE FROM deepai_users WHERE id = $1", [accountId]);
