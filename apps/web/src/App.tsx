@@ -141,6 +141,7 @@ export default function App() {
   const preferencesLoaded = useRef(false);
   const preferencesPersistent = useRef(false);
   const historySaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const historyWriteQueue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     fetch("/api/auth/status")
@@ -480,28 +481,40 @@ export default function App() {
       }
     } catch { /* storage may be unavailable */ }
   }, [conversations, activeConversationId, messages, temporaryChat]);
+  function persistConversation(active: Conversation) {
+    // Serialize writes so a slower, older request can never overwrite a newer snapshot.
+    historyWriteQueue.current = historyWriteQueue.current.catch(() => undefined).then(async () => {
+      const response = await fetch(`/api/conversations/${encodeURIComponent(active.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: active.title, projectId: active.projectId ?? null, messages: active.messages })
+      });
+      if (!response.ok) throw new Error("Не удалось сохранить историю на сервере");
+      const data = await response.json() as { persistent?: boolean };
+      setSyncWarning((current) => data.persistent === false
+        ? "История пока хранится только на этом устройстве: постоянная база данных не подключена."
+        : current === "Не удалось синхронизировать историю с сервером. Изменения остались в локальной копии." ? "" : current);
+    }).catch(() => {
+      setSyncWarning("Не удалось синхронизировать историю с сервером. Изменения остались в локальной копии.");
+    });
+  }
+
   useEffect(() => {
     if (temporaryChat || !historyLoaded.current || (authRequired && !authenticated)) return;
     const active = conversations.find((item) => item.id === activeConversationId);
     if (!active) return;
     if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
     historySaveTimer.current = setTimeout(() => {
-      void fetch(`/api/conversations/${encodeURIComponent(active.id)}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: active.title, projectId: active.projectId ?? null, messages: active.messages })
-      }).then(async (response) => {
-        if (!response.ok) throw new Error("Не удалось сохранить историю на сервере");
-        const data = await response.json() as { persistent?: boolean };
-        setSyncWarning((current) => data.persistent === false
-          ? "История пока хранится только на этом устройстве: постоянная база данных не подключена."
-          : current === "Не удалось синхронизировать историю с сервером. Изменения остались в локальной копии." ? "" : current);
-      }).catch(() => {
-        setSyncWarning("Не удалось синхронизировать историю с сервером. Изменения остались в локальной копии.");
-      });
+      historySaveTimer.current = null;
+      persistConversation(active);
     }, 900);
     return () => {
-      if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
+      // Switching chats or unmounting must not discard the last debounced snapshot.
+      if (historySaveTimer.current) {
+        clearTimeout(historySaveTimer.current);
+        historySaveTimer.current = null;
+        persistConversation(active);
+      }
     };
   }, [conversations, activeConversationId, authRequired, authenticated, temporaryChat]);
 
