@@ -806,7 +806,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   }
   const selectedModel = model;
   if (parsed.data.webSearch || parsed.data.codeInterpreter) return res.status(501).json({ error: "Инструменты временно отключены в Qwen-only версии." });
-  if (parsed.data.messages.some((m) => m.audio || m.video)) return res.status(501).json({ error: "Аудио и видео временно отключены в Qwen-only версии." });
+  if (parsed.data.messages.some((m) => m.images?.length || m.audio || m.video)) return res.status(501).json({ error: "Изображения, аудио и видео пока не поддерживаются этой конфигурацией Qwen." });
   let preparedMessages: ChatMessage[];
   try { preparedMessages = await extractDocumentAttachments(parsed.data.messages); }
   catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Не удалось прочитать документ." }); }
