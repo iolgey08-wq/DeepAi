@@ -426,7 +426,6 @@ export default function App() {
       ];
       if (mergedProjects.length) setProjects(mergedProjects);
       if (projectsPersistent.current && mergedProjects.length > remoteProjects.length) {
-        if (projectsPersistent.current && mergedProjects.length > remoteProjects.length) {
         const generation = accountSyncGeneration.current;
         void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects: mergedProjects }) })
           .then((response) => {
@@ -437,7 +436,6 @@ export default function App() {
           .catch(() => {
             if (generation === accountSyncGeneration.current) setSyncWarning("Не удалось синхронизировать проекты с сервером. Локальная копия сохранена.");
           });
-      }
       }
       projectsLoaded.current = true;
     }).catch(() => {
