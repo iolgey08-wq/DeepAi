@@ -311,7 +311,7 @@ app.use("/api/conversations", requireAccess);
 app.use("/api/projects", requireAccess);
 app.use("/api/preferences", requireAccess);
 
-type UsageRecord = { day: string; requests: number; inputTokens: number; outputTokens: number; reservedInputTokens: number; reservedOutputTokens: number };
+type UsageRecord = { day: string; requests: number; inputTokens: number; outputTokens: number; providerUsageReportedRequests: number; providerUsageUnavailableRequests: number; reservedInputTokens: number; reservedOutputTokens: number };
 const usageByIp = new Map<string, UsageRecord>();
 function currentUsageKey(req: express.Request) {
   return req.ip || req.socket.remoteAddress || "unknown";
@@ -321,7 +321,7 @@ function getUsage(req: express.Request) {
   const day = new Date().toISOString().slice(0, 10);
   let record = usageByIp.get(key);
   if (!record || record.day !== day) {
-    record = { day, requests: 0, inputTokens: 0, outputTokens: 0, reservedInputTokens: 0, reservedOutputTokens: 0 };
+    record = { day, requests: 0, inputTokens: 0, outputTokens: 0, providerUsageReportedRequests: 0, providerUsageUnavailableRequests: 0, reservedInputTokens: 0, reservedOutputTokens: 0 };
     usageByIp.set(key, record);
   }
   usageByIp.delete(key);
@@ -347,8 +347,12 @@ function trackRequestUsage(req: express.Request, res: express.Response, next: ex
 function trackModelUsage(req: express.Request, inputTokens?: number, outputTokens?: number) {
   // Usage counters represent provider-reported tokens only. Never substitute estimates.
   const record = getUsage(req);
-  if (typeof inputTokens === "number" && Number.isSafeInteger(inputTokens) && inputTokens >= 0) record.inputTokens += inputTokens;
-  if (typeof outputTokens === "number" && Number.isSafeInteger(outputTokens) && outputTokens >= 0) record.outputTokens += outputTokens;
+  const hasInput = typeof inputTokens === "number" && Number.isSafeInteger(inputTokens) && inputTokens >= 0;
+  const hasOutput = typeof outputTokens === "number" && Number.isSafeInteger(outputTokens) && outputTokens >= 0;
+  if (hasInput && hasOutput) record.providerUsageReportedRequests += 1;
+  else record.providerUsageUnavailableRequests += 1;
+  if (hasInput) record.inputTokens += inputTokens;
+  if (hasOutput) record.outputTokens += outputTokens;
 }
 
 const webConcurrency = new ConcurrencyGate(limits.concurrent, limits.globalConcurrent);
@@ -713,6 +717,11 @@ app.get("/api/usage", requireAccess, (req, res) => {
     requests: record.requests,
     inputTokens: record.inputTokens,
     outputTokens: record.outputTokens,
+    providerUsage: {
+      reportedRequests: record.providerUsageReportedRequests,
+      unavailableRequests: record.providerUsageUnavailableRequests,
+      complete: record.providerUsageUnavailableRequests === 0
+    },
     reservedInputTokens: record.reservedInputTokens,
     reservedOutputTokens: record.reservedOutputTokens,
     remainingDailyInputTokens: Math.max(0, limits.dailyInputTokens - record.inputTokens - record.reservedInputTokens),
