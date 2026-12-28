@@ -354,6 +354,14 @@ export default function App() {
       if (cancelled) return;
       projectsPersistent.current = data.persistent === true;
       if (data.projects?.length) setProjects(data.projects);
+      else if (projectsPersistent.current && projects.length) {
+        void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects }) })
+          .then((response) => {
+            if (!response.ok) throw new Error("Не удалось сохранить проекты");
+            setSyncWarning((current) => current === "Не удалось синхронизировать проекты с сервером. Локальная копия сохранена." ? "" : current);
+          })
+          .catch(() => setSyncWarning("Не удалось синхронизировать проекты с сервером. Локальная копия сохранена."));
+      }
       projectsLoaded.current = true;
     }).catch(() => {
       if (!cancelled) setSyncWarning("Не удалось загрузить проекты с сервера. Локальная копия сохранена.");
@@ -367,7 +375,7 @@ export default function App() {
       void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects }) })
         .then((response) => {
           if (!response.ok) throw new Error("Не удалось сохранить проекты");
-          setSyncWarning("");
+          setSyncWarning((current) => current === "Не удалось синхронизировать проекты с сервером. Локальная копия сохранена." ? "" : current);
         })
         .catch(() => setSyncWarning("Не удалось синхронизировать проекты с сервером. Локальная копия сохранена."));
     }, 500);
@@ -422,9 +430,9 @@ export default function App() {
       }).then(async (response) => {
         if (!response.ok) throw new Error("Не удалось сохранить историю на сервере");
         const data = await response.json() as { persistent?: boolean };
-        setSyncWarning(data.persistent === false
+        setSyncWarning((current) => data.persistent === false
           ? "История пока хранится только на этом устройстве: постоянная база данных не подключена."
-          : "");
+          : current === "Не удалось синхронизировать историю с сервером. Изменения остались в локальной копии." ? "" : current);
       }).catch(() => {
         setSyncWarning("Не удалось синхронизировать историю с сервером. Изменения остались в локальной копии.");
       });
@@ -669,7 +677,7 @@ export default function App() {
         body: JSON.stringify({ theme })
       }).then((response) => {
         if (!response.ok) throw new Error("Не удалось сохранить настройки");
-        setSyncWarning("");
+        setSyncWarning((current) => current === "Не удалось синхронизировать настройки с сервером. Локальные настройки сохранены." ? "" : current);
       }).catch(() => setSyncWarning("Не удалось синхронизировать настройки с сервером. Локальные настройки сохранены."));
     }, 500);
     return () => clearTimeout(timer);
