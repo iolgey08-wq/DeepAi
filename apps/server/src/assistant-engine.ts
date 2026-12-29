@@ -47,11 +47,39 @@ export function fitConversationToInputBudget(
   instructions = assistantInstructions
 ): { messages: DeepAiMessage[]; droppedMessages: number } | null {
   if (messages.length === 0) return null;
+  // Precompute each message's serialized text and attachment allowance once.
+  // JSON.stringify([a, b]) is exactly "[" + stringify(a) + "," + stringify(b) + "]".
+  // This lets suffix budgets match estimateInputTokens without repeatedly serializing
+  // every remaining conversation suffix.
+  const messageTextBytes = messages.map((message) =>
+    Buffer.byteLength(JSON.stringify({ role: message.role, content: message.content }), "utf8")
+  );
+  const messageAttachmentTokens = messages.map((message) => {
+    const imageAllowance = (message.images ?? []).reduce(
+      (sum, image) => sum + Math.ceil(image.length / 1_398_102) * 4096, 0
+    );
+    const fileAllowance = (message.files ?? []).reduce(
+      (sum, file) => sum + Math.ceil(file.data.length / 1_398_102) * 4096, 0
+    );
+    const audioAllowance = message.audio ? Math.ceil(message.audio.data.length / 1_398_102) * 4096 : 0;
+    const videoAllowance = message.video ? Math.ceil(message.video.data.length / 1_398_102) * 4096 : 0;
+    return imageAllowance + fileAllowance + audioAllowance + videoAllowance;
+  });
+  const suffixTextBytes = new Array<number>(messages.length + 1).fill(0);
+  const suffixAttachmentTokens = new Array<number>(messages.length + 1).fill(0);
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    suffixTextBytes[index] = suffixTextBytes[index + 1] + messageTextBytes[index];
+    suffixAttachmentTokens[index] = suffixAttachmentTokens[index + 1] + messageAttachmentTokens[index];
+  }
+  const instructionBytes = Buffer.byteLength(instructions, "utf8");
+
   let start = 0;
   while (start < messages.length) {
-    const candidate = messages.slice(start);
-    if (estimateInputTokens(candidate, instructions) <= maxInputTokens) {
-      return { messages: candidate, droppedMessages: start };
+    const count = messages.length - start;
+    const textBytes = 2 + suffixTextBytes[start] + count - 1 + instructionBytes;
+    const estimatedTokens = Math.ceil(textBytes / 3) + suffixAttachmentTokens[start];
+    if (estimatedTokens <= maxInputTokens) {
+      return { messages: messages.slice(start), droppedMessages: start };
     }
     if (start === messages.length - 1) break;
     start += 1;
