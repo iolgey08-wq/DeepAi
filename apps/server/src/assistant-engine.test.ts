@@ -244,6 +244,8 @@ test("optimized context fitting matches the estimator for every candidate suffix
     { role: "user" as const, content: "текущий запрос" }
   ];
   for (let start = 0; start < messages.length; start += 1) {
+    // The fitter deliberately drops history only at user-turn boundaries.
+    if (messages[start].role !== "user") continue;
     const suffix = messages.slice(start);
     const exact = estimateInputTokens(suffix, "test instructions");
     const fittedAtExactBudget = fitConversationToInputBudget(messages, exact, "test instructions");
@@ -252,7 +254,7 @@ test("optimized context fitting matches the estimator for every candidate suffix
     assert.equal(fittedAtExactBudget.droppedMessages, start);
     if (exact > 0) {
       const fittedBelowBudget = fitConversationToInputBudget(messages, exact - 1, "test instructions");
-      if (fittedBelowBudget?.droppedMessages === start) {
+      if (fittedBelowBudget) {
         assert.ok(estimateInputTokens(fittedBelowBudget.messages, "test instructions") <= exact - 1);
       }
     }
