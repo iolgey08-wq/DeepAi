@@ -183,7 +183,7 @@ export default function App() {
     // A delayed mount-time status response must not overwrite a newer login,
     // logout, or account-deletion transition. Never leave the app on its
     // connection screen indefinitely if the server or database stalls.
-    const generation = accountSyncGeneration.current;
+    let generation = accountSyncGeneration.current;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => {
       controller.abort();
@@ -209,6 +209,9 @@ export default function App() {
           // storage before loading this account's server-side records.
           historyWriteGeneration.current += 1;
           accountSyncGeneration.current += 1;
+          // This mount-time request now owns the new generation as well.
+          // Otherwise its finally handler would skip releasing the startup screen.
+          generation = accountSyncGeneration.current;
           if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
           historyLoaded.current = false;
           projectsLoaded.current = false;
