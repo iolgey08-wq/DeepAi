@@ -1337,7 +1337,7 @@ export default function App() {
         if (response.status === 401) setAuthenticated(false);
         throw new Error(message);
       }
-      if (typeof data.image !== "string" || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(data.image)) {
+      if (typeof data.image !== "string" || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data.image)) {
         throw new Error("Сервис вернул изображение в неподдерживаемом формате");
       }
       setGeneratedImage(data.image);
@@ -1346,17 +1346,6 @@ export default function App() {
     } finally {
       if (generation === accountSyncGeneration.current) setImageBusy(false);
     }
-  }
-
-  function addGeneratedImageToChat() {
-    if (!generatedImage) return;
-    if (pendingFiles.filter((item) => item.kind === "image").length >= 4) {
-      setImageError("В одном сообщении можно отправить не более четырёх изображений. Удалите одно из вложений и повторите.");
-      return;
-    }
-    setPendingFiles((current) => [...current, { name: "deepai-generated.png", data: generatedImage, kind: "image" }]);
-    setImageDialogOpen(false);
-    setImageError("");
   }
 
   function navigateConversationSearch(direction: number) {
@@ -1435,22 +1424,21 @@ export default function App() {
       <section ref={imageDialogRef} tabIndex={-1} className="admin-dialog image-dialog" role="dialog" aria-modal="true" aria-labelledby="image-title">
         <div className="admin-dialog-head"><div><div className="admin-kicker">DEEPAI IMAGE</div><h2 id="image-title">Генератор изображений</h2></div><button className="admin-close" type="button" onClick={() => setImageDialogOpen(false)} disabled={imageBusy} aria-label="Закрыть">×</button></div>
         <form className="image-generator-form" onSubmit={(event) => void generateImage(event)}>
-          <p className="image-footnote">Генератор временно недоступен: в текущей версии подключена только языковая модель Qwen, а отдельный сервис изображений ещё не настроен. Чат и документы PDF/TXT продолжают работать.</p>
+          <p className="image-footnote">Бесплатная генерация через Pollinations: квадратное изображение до 768×768. Из-за бесплатного режима доступен один запрос примерно раз в 45 секунд на весь сервер; на изображении может быть водяной знак.</p>
           <label htmlFor="image-prompt">Опишите изображение</label>
-          <textarea id="image-prompt" value={imagePrompt} onChange={(event) => setImagePrompt(event.target.value)} maxLength={4000} rows={4} placeholder="Генератор пока не подключён" required disabled/>
+          <textarea id="image-prompt" value={imagePrompt} onChange={(event) => setImagePrompt(event.target.value)} maxLength={4000} rows={4} placeholder="Например: футуристический город ночью, кинематографичный свет, высокая детализация" required/>
           <div className="image-prompt-meta"><span>Чем точнее описание, тем лучше результат</span><span>{imagePrompt.length}/4000</span></div>
-          <button type="submit" disabled>Временно недоступно</button>
+          <button type="submit" disabled={imageBusy || !imagePrompt.trim()}>{imageBusy ? "Создаём…" : "Создать изображение"}</button>
         </form>
         {imageError && <p className="image-error" role="alert">{imageError}</p>}
         {imageBusy && <div className="image-loading" role="status" aria-live="polite"><span className="image-loading-indicator"/>Создаём изображение. Обычно это занимает некоторое время…</div>}
         {generatedImage && <div className="generated-image-result">
           <img src={generatedImage} alt="Созданное изображение"/>
           <div className="generated-image-actions">
-            <a href={generatedImage} download="deepai-image.png"><Download size={15}/> Сохранить PNG</a>
-            <button type="button" onClick={addGeneratedImageToChat}><Paperclip size={15}/> Добавить в чат</button>
+            <a href={generatedImage} download={generatedImage.startsWith("data:image/jpeg") ? "deepai-image.jpg" : generatedImage.startsWith("data:image/webp") ? "deepai-image.webp" : "deepai-image.png"}><Download size={15}/> Сохранить изображение</a>
           </div>
         </div>}
-        <p className="image-footnote">Генерация изображений будет включена отдельно, без замены Qwen в текстовом чате.</p>
+        <p className="image-footnote">Генерация работает отдельно от Qwen и не меняет модель текстового чата.</p>
       </section>
     </div>}
     {settingsOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
