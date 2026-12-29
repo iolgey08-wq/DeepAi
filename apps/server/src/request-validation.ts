@@ -10,7 +10,7 @@ function isValidBase64DataUrl(value: string, mimePattern: RegExp, maxBytes: numb
 }
 
 export const imageGenerationSchema = z.object({
-  prompt: z.string().trim().min(1).max(4000)
+  prompt: z.string().trim().min(1).max(2048)
 });
 
 export const messageSchema = z.object({
