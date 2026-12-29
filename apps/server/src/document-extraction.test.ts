@@ -26,6 +26,22 @@ test("extracts UTF-8 TXT attachments into the user message", async () => {
   assert.equal(messages[0].files?.length, 1, "does not mutate the input");
 });
 
+test("extracts two TXT attachments concurrently while preserving their order", async () => {
+  const messages = [{
+    role: "user" as const,
+    content: "Сравни документы",
+    files: [
+      txtFile("first.txt", "Первый документ"),
+      txtFile("second.txt", "Второй документ")
+    ]
+  }];
+
+  const result = await extractDocumentAttachments(messages);
+
+  assert.ok(result[0].content.indexOf("Первый документ") < result[0].content.indexOf("Второй документ"));
+  assert.equal(result[0].files, undefined);
+});
+
 test("removes a UTF-8 BOM while extracting TXT", async () => {
   const result = await extractDocumentAttachments([{
     role: "user",
