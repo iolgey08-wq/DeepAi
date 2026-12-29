@@ -156,6 +156,7 @@ export default function App() {
   const [generatedImage, setGeneratedImage] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
   const [imageError, setImageError] = useState("");
+  const [imageRetryAfter, setImageRetryAfter] = useState(0);
   const endRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const imageDialogRef = useRef<HTMLElement>(null);
@@ -178,6 +179,12 @@ export default function App() {
   const historyWriteGeneration = useRef(0);
   const accountSyncGeneration = useRef(0);
   const adminRequestGeneration = useRef(0);
+
+  useEffect(() => {
+    if (imageRetryAfter <= 0) return;
+    const timer = window.setInterval(() => setImageRetryAfter((remaining) => Math.max(0, remaining - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [imageRetryAfter]);
 
   useEffect(() => {
     // A delayed mount-time status response must not overwrite a newer login,
@@ -1329,17 +1336,23 @@ export default function App() {
         headers: { "Content-Type": "application/json", "Accept": "application/json" },
         body: JSON.stringify({ prompt })
       });
-      const data = await response.json().catch(() => ({})) as { image?: unknown; error?: unknown };
+      const data = await response.json().catch(() => ({})) as { image?: unknown; error?: unknown; retryAfterSeconds?: unknown };
       if (generation !== accountSyncGeneration.current) return;
       if (!response.ok) {
         const message = typeof data.error === "string" ? data.error : "Не удалось создать изображение";
-        if (response.status === 429) throw new Error("Лимит генерации достигнут. Подождите несколько минут и попробуйте снова.");
+        if (response.status === 429) {
+          const bodyRetry = typeof data.retryAfterSeconds === "number" ? data.retryAfterSeconds : 0;
+          const headerRetry = Number(response.headers.get("Retry-After")) || 0;
+          const retryAfter = Math.max(0, Math.ceil(bodyRetry || headerRetry));
+          if (retryAfter > 0) setImageRetryAfter(retryAfter);
+        }
         if (response.status === 401) setAuthenticated(false);
         throw new Error(message);
       }
       if (typeof data.image !== "string" || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data.image)) {
         throw new Error("Сервис вернул изображение в неподдерживаемом формате");
       }
+      setImageRetryAfter(0);
       setGeneratedImage(data.image);
     } catch (error) {
       if (generation === accountSyncGeneration.current) setImageError(error instanceof Error ? error.message : "Ошибка генерации");
@@ -1428,7 +1441,7 @@ export default function App() {
           <label htmlFor="image-prompt">Опишите изображение</label>
           <textarea id="image-prompt" value={imagePrompt} onChange={(event) => setImagePrompt(event.target.value)} maxLength={4000} rows={4} placeholder="Например: футуристический город ночью, кинематографичный свет, высокая детализация" required/>
           <div className="image-prompt-meta"><span>Чем точнее описание, тем лучше результат</span><span>{imagePrompt.length}/4000</span></div>
-          <button type="submit" disabled={imageBusy || !imagePrompt.trim()}>{imageBusy ? "Создаём…" : "Создать изображение"}</button>
+          <button type="submit" disabled={imageBusy || imageRetryAfter > 0 || !imagePrompt.trim()}>{imageBusy ? "Создаём…" : imageRetryAfter > 0 ? `Повторить через ${imageRetryAfter} сек.` : "Создать изображение"}</button>
         </form>
         {imageError && <p className="image-error" role="alert">{imageError}</p>}
         {imageBusy && <div className="image-loading" role="status" aria-live="polite"><span className="image-loading-indicator"/>Создаём изображение. Обычно это занимает некоторое время…</div>}
