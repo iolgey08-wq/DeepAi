@@ -33,6 +33,25 @@ export const assistantInstructions = [
 export type QwenReasoningEffort = "none" | "medium" | "high";
 
 /**
+ * Keep Groq free-tier requests below its published 8K tokens/minute ceiling.
+ * The 500-token headroom accounts for estimation/tokenization differences.
+ */
+export function getProviderTokenBudget(input: {
+  provider: "groq" | "other";
+  configuredInputTokens: number;
+  configuredOutputTokens: number;
+  estimatedInputTokens?: number;
+}) {
+  const inputLimit = input.provider === "groq"
+    ? Math.min(input.configuredInputTokens, 6_000)
+    : input.configuredInputTokens;
+  const outputLimit = input.provider === "groq"
+    ? Math.min(input.configuredOutputTokens, Math.max(256, 7_500 - (input.estimatedInputTokens ?? 0)))
+    : input.configuredOutputTokens;
+  return { inputLimit, outputLimit };
+}
+
+/**
  * Keep ordinary chat in fast instruct mode and reserve deeper reasoning for tasks
  * where it is likely to improve correctness.
  */
