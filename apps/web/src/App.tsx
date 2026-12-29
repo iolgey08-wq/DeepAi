@@ -681,10 +681,12 @@ export default function App() {
       const decoder = new TextDecoder();
       let buffer = "";
       let answer = "";
+      let hasRenderedFirstChunk = false;
       let renderTimer: ReturnType<typeof setTimeout> | null = null;
 
-      // Coalesce tiny provider chunks into short UI updates instead of forcing
-      // React/Markdown to re-render the entire growing answer for every chunk.
+      // Render the first provider chunk immediately so the answer visibly starts
+      // as soon as possible. Batch subsequent chunks to avoid excessive Markdown
+      // re-renders while preserving the complete final answer.
       const flushAnswer = () => {
         if (renderTimer !== null) {
           clearTimeout(renderTimer);
@@ -701,7 +703,12 @@ export default function App() {
         if (payload.error) throw new Error(payload.error);
         if (payload.delta) {
           answer += payload.delta;
-          if (renderTimer === null) renderTimer = setTimeout(flushAnswer, 40);
+          if (!hasRenderedFirstChunk) {
+            hasRenderedFirstChunk = true;
+            flushAnswer();
+          } else if (renderTimer === null) {
+            renderTimer = setTimeout(flushAnswer, 40);
+          }
         }
       };
 
