@@ -98,13 +98,19 @@ function activateProviderRateLimit(error: unknown) {
   let retryAfter = "";
   if (headers && typeof headers === "object") {
     const candidate = headers as { get?: (name: string) => unknown; [key: string]: unknown };
-    const value = typeof candidate.get === "function" ? candidate.get("retry-after") : candidate["retry-after"] ?? candidate["Retry-After"];
+    const readHeader = (name: string) => typeof candidate.get === "function" ? candidate.get(name) : candidate[name] ?? candidate[name.toLowerCase()];
+    const value = readHeader("retry-after") ?? readHeader("x-ratelimit-reset-requests") ?? readHeader("x-ratelimit-reset-tokens");
     if (typeof value === "string" || typeof value === "number") retryAfter = String(value).trim();
   }
   let seconds = Number(retryAfter);
   if (!Number.isFinite(seconds) || seconds <= 0) {
-    const retryDate = Date.parse(retryAfter);
-    seconds = Number.isFinite(retryDate) ? Math.ceil((retryDate - Date.now()) / 1000) : 30;
+    const duration = retryAfter.match(/^(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?(?:(\d+(?:\.\d+)?)s)?$/i);
+    if (duration && (duration[1] || duration[2] || duration[3])) {
+      seconds = Number(duration[1] ?? 0) * 3600 + Number(duration[2] ?? 0) * 60 + Number(duration[3] ?? 0);
+    } else {
+      const retryDate = Date.parse(retryAfter);
+      seconds = Number.isFinite(retryDate) ? Math.ceil((retryDate - Date.now()) / 1000) : 30;
+    }
   }
   seconds = Math.min(300, Math.max(1, Math.ceil(seconds)));
   providerRateLimitedUntil = Math.max(providerRateLimitedUntil, Date.now() + seconds * 1000);
@@ -1080,7 +1086,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     if (retryAfterSeconds) console.warn(JSON.stringify({ level: "warn", scope: "chat.stream.rate_limited", requestId: res.locals.requestId, retryAfterSeconds }));
     if (firstTokenTimedOut) {
       console.warn(JSON.stringify({ level: "warn", scope: "chat.stream.timeout_handled", requestId: res.locals.requestId, timeoutMs: streamFirstTokenTimeoutMs }));
-    } else {
+    } else if (!retryAfterSeconds) {
       logRequestError("chat.stream", error, res.locals.requestId);
     }
     if (!res.destroyed) {
