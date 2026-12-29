@@ -11,7 +11,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool, type PoolClient } from "pg";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fitConversationToInputBudget, getAssistantInstructions, selectReasoningEffort } from "./assistant-engine.js";
+import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fitConversationToInputBudget, getAssistantInstructions, selectReasoningEffort, getProviderTokenBudget } from "./assistant-engine.js";
 import { BoundedCache } from "./bounded-cache.js";
 import { withTransaction } from "./database-transaction.js";
 import { ConcurrencyGate } from "./concurrency-gate.js";
@@ -135,6 +135,19 @@ const limits = {
   globalConcurrent: positiveInt(process.env.MAX_GLOBAL_CONCURRENT_GENERATIONS, 5),
   telegramConcurrent: positiveInt(process.env.MAX_CONCURRENT_TELEGRAM_GENERATIONS, 20)
 };
+const providerInputTokenLimit = getProviderTokenBudget({
+  provider: groq ? "groq" : "other",
+  configuredInputTokens: limits.inputTokens,
+  configuredOutputTokens: limits.outputTokens
+}).inputLimit;
+function getRequestOutputTokenLimit(estimatedInputTokens: number) {
+  return getProviderTokenBudget({
+    provider: groq ? "groq" : "other",
+    configuredInputTokens: limits.inputTokens,
+    configuredOutputTokens: limits.outputTokens,
+    estimatedInputTokens
+  }).outputLimit;
+}
 const chatRateLimiter = rateLimit({ windowMs: 60_000, limit: limits.perMinute, standardHeaders: "draft-8", legacyHeaders: false });
 
 function getSessionToken(req: express.Request) {
@@ -1075,7 +1088,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   try { preparedMessages = await extractDocumentAttachments(parsed.data.messages); }
   catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Не удалось прочитать документ." }); }
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
-  const fittedContext = fitConversationToInputBudget(preparedMessages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  const fittedContext = fitConversationToInputBudget(preparedMessages, providerInputTokenLimit, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
   const requestMessages = fittedContext.messages;
   const usage = getUsage(req);
@@ -1084,7 +1097,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     estimatedInput,
     dailyInputLimit: limits.dailyInputTokens,
     dailyOutputLimit: limits.dailyOutputTokens,
-    requestOutputLimit: limits.outputTokens
+    requestOutputLimit: getRequestOutputTokenLimit(estimatedInput)
   });
   if (!reservation) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
   const abortController = new AbortController();
@@ -1124,11 +1137,11 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   try { preparedStreamMessages = await extractDocumentAttachments(parsed.data.messages); }
   catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Не удалось прочитать документ." }); }
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.prepared", requestId: res.locals.requestId, elapsedMs: Date.now() - requestStartedAt, messageCount: preparedStreamMessages.length, attachmentCount: parsed.data.messages.reduce((total, message) => total + (message.files?.length ?? 0), 0) }));
-  const fitted = fitConversationToInputBudget(preparedStreamMessages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  const fitted = fitConversationToInputBudget(preparedStreamMessages, providerInputTokenLimit, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fitted) return res.status(413).json({ error: "Последнее сообщение превышает лимит контекста." });
   const estimated = fitted.estimatedTokens;
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.context_ready", requestId: res.locals.requestId, elapsedMs: Date.now() - requestStartedAt, messageCount: fitted.messages.length, estimatedInputTokens: estimated, droppedMessages: fitted.droppedMessages }));
-  const reservation = reserveDailyTokenBudget(getUsage(req), { estimatedInput: estimated, dailyInputLimit: limits.dailyInputTokens, dailyOutputLimit: limits.dailyOutputTokens, requestOutputLimit: limits.outputTokens });
+  const reservation = reserveDailyTokenBudget(getUsage(req), { estimatedInput: estimated, dailyInputLimit: limits.dailyInputTokens, dailyOutputLimit: limits.dailyOutputTokens, requestOutputLimit: getRequestOutputTokenLimit(estimated) });
   if (!reservation) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
   const controller = new AbortController();
   res.once("close", () => { if (!res.writableEnded) controller.abort(); });
@@ -1252,7 +1265,7 @@ if (telegramToken) {
       const history = await loadTelegramHistory(historyKey);
       history.push({ role: "user", content: text });
       const recentMessages = history.slice(-20);
-      const fittedContext = fitConversationToInputBudget(recentMessages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+      const fittedContext = fitConversationToInputBudget(recentMessages, providerInputTokenLimit, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
       if (!fittedContext) {
         await ctx.reply("Последнее сообщение превышает лимит контекста. Отправь более короткий запрос.");
         return;
@@ -1266,7 +1279,7 @@ if (telegramToken) {
         estimatedInput,
         dailyInputLimit: limits.dailyInputTokens,
         dailyOutputLimit: limits.dailyOutputTokens,
-        requestOutputLimit: limits.outputTokens
+        requestOutputLimit: getRequestOutputTokenLimit(estimatedInput)
       });
       if (!reservation) {
         await ctx.reply("Достигнут дневной лимит токенов. Попробуйте завтра.");
