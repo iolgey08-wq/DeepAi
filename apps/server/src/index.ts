@@ -1000,8 +1000,10 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   if (fitted.droppedMessages) res.write(`data: ${JSON.stringify({ contextTruncated: true, droppedMessages: fitted.droppedMessages })}\n\n`);
   const streamStartedAt = Date.now();
   let firstTokenLogged = false;
+  let firstTokenTimedOut = false;
   const firstTokenTimeout = setTimeout(() => {
     if (!firstTokenLogged && !res.destroyed) {
+      firstTokenTimedOut = true;
       console.warn(JSON.stringify({ level: "warn", scope: "chat.stream.first_token_timeout", requestId: res.locals.requestId, timeoutMs: streamFirstTokenTimeoutMs }));
       controller.abort();
     }
@@ -1028,8 +1030,18 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     console.info(JSON.stringify({ level: "info", scope: "chat.stream.completed", requestId: res.locals.requestId, elapsedMs: Date.now() - streamStartedAt, firstTokenReceived: firstTokenLogged, inputTokens, outputTokens }));
     if (!res.destroyed) { res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`); res.end(); }
   } catch (error) {
-    logRequestError("chat.stream", error, res.locals.requestId);
-    if (!res.destroyed) { res.write(`data: ${JSON.stringify({ error: "Сервис Qwen временно недоступен. Проверьте API-ключ, адрес и доступность модели." })}\n\n`); res.end(); }
+    if (firstTokenTimedOut) {
+      console.warn(JSON.stringify({ level: "warn", scope: "chat.stream.timeout_handled", requestId: res.locals.requestId, timeoutMs: streamFirstTokenTimeoutMs }));
+    } else {
+      logRequestError("chat.stream", error, res.locals.requestId);
+    }
+    if (!res.destroyed) {
+      const errorMessage = firstTokenTimedOut
+        ? "Qwen не начал отвечать за 45 секунд. Попробуйте отправить запрос ещё раз чуть позже."
+        : "Сервис Qwen временно недоступен. Проверьте API-ключ, адрес и доступность модели.";
+      res.write(`data: ${JSON.stringify({ error: errorMessage })}\n\n`);
+      res.end();
+    }
   } finally { clearTimeout(firstTokenTimeout); clearInterval(heartbeat); reservation.release(); }
 });
 
