@@ -88,6 +88,36 @@ function logRequestError(scope: string, error: unknown, requestId: string, level
     ...(typeof status === "number" && Number.isInteger(status) && status > 0 ? { status } : {})
   }));
 }
+let providerRateLimitedUntil = 0;
+function providerCooldownSeconds() {
+  return Math.max(0, Math.ceil((providerRateLimitedUntil - Date.now()) / 1000));
+}
+function activateProviderRateLimit(error: unknown) {
+  if (typeof error !== "object" || error === null || !("status" in error) || Number((error as { status?: unknown }).status) !== 429) return 0;
+  const headers = "headers" in error ? (error as { headers?: unknown }).headers : undefined;
+  let retryAfter = "";
+  if (headers && typeof headers === "object") {
+    const candidate = headers as { get?: (name: string) => unknown; [key: string]: unknown };
+    const value = typeof candidate.get === "function" ? candidate.get("retry-after") : candidate["retry-after"] ?? candidate["Retry-After"];
+    if (typeof value === "string" || typeof value === "number") retryAfter = String(value).trim();
+  }
+  let seconds = Number(retryAfter);
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    const retryDate = Date.parse(retryAfter);
+    seconds = Number.isFinite(retryDate) ? Math.ceil((retryDate - Date.now()) / 1000) : 30;
+  }
+  seconds = Math.min(300, Math.max(1, Math.ceil(seconds)));
+  providerRateLimitedUntil = Math.max(providerRateLimitedUntil, Date.now() + seconds * 1000);
+  return providerCooldownSeconds();
+}
+function sendProviderCooldown(res: express.Response) {
+  const seconds = providerCooldownSeconds();
+  if (seconds <= 0) return false;
+  res.setHeader("Retry-After", String(seconds));
+  res.status(429).json({ error: `Провайдер ИИ временно ограничил запросы. Подождите примерно ${seconds} сек. и попробуйте снова.`, retryAfterSeconds: seconds });
+  return true;
+}
+
 const limits = {
   perMinute: positiveInt(process.env.REQUESTS_PER_MINUTE, 30),
   perDay: positiveInt(process.env.DAILY_REQUEST_LIMIT, 500),
@@ -946,6 +976,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     return res.status(400).json({ error: "Некорректный формат сообщений", requestId: res.locals.requestId });
   }
   const selectedModel = model;
+  if (sendProviderCooldown(res)) return;
   if (parsed.data.webSearch || parsed.data.codeInterpreter) return res.status(501).json({ error: "Инструменты временно отключены в Qwen-only версии." });
   if (parsed.data.messages.some((m) => m.images?.length || m.audio || m.video)) return res.status(501).json({ error: "Изображения, аудио и видео пока не поддерживаются этой конфигурацией Qwen." });
   let preparedMessages: ChatMessage[];
@@ -973,9 +1004,15 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens);
     res.json({ reply: result.text, model: selectedModel, incomplete: result.incomplete, incompleteReason: result.incompleteReason, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
-    logRequestError("chat.request", error, res.locals.requestId);
-    const message = error instanceof Error ? error.message : "Unknown server error";
-    res.status(503).json({ requestId: res.locals.requestId, error: message.includes("QWEN_API_KEY") ? message : "Сервис ИИ временно недоступен" });
+    const retryAfterSeconds = activateProviderRateLimit(error);
+    logRequestError("chat.request", error, res.locals.requestId, retryAfterSeconds ? "warn" : "error");
+    if (retryAfterSeconds) {
+      res.setHeader("Retry-After", String(retryAfterSeconds));
+      res.status(429).json({ requestId: res.locals.requestId, error: `Провайдер ИИ временно ограничил запросы. Подождите примерно ${retryAfterSeconds} сек. и попробуйте снова.`, retryAfterSeconds });
+    } else {
+      const message = error instanceof Error ? error.message : "Unknown server error";
+      res.status(503).json({ requestId: res.locals.requestId, error: message.includes("QWEN_API_KEY") ? message : "Сервис ИИ временно недоступен" });
+    }
   } finally {
     reservation.release();
   }
@@ -989,6 +1026,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     return res.status(400).json({ error: "Некорректный формат сообщений", requestId: res.locals.requestId });
   }
   if (!ai) return res.status(503).json({ error: "No AI provider API key is configured on the server" });
+  if (sendProviderCooldown(res)) return;
   if (parsed.data.webSearch || parsed.data.codeInterpreter || parsed.data.messages.some((m) => m.images?.length || m.audio || m.video)) return res.status(501).json({ error: "Сейчас доступны текст и документы PDF/TXT; изображения, аудио, видео и инструменты пока отключены." });
   let preparedStreamMessages: ChatMessage[];
   try { preparedStreamMessages = await extractDocumentAttachments(parsed.data.messages); }
@@ -1038,15 +1076,19 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     console.info(JSON.stringify({ level: "info", scope: "chat.stream.completed", requestId: res.locals.requestId, elapsedMs: Date.now() - streamStartedAt, firstTokenReceived: firstTokenLogged, inputTokens, outputTokens }));
     if (!res.destroyed) { res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`); res.end(); }
   } catch (error) {
+    const retryAfterSeconds = activateProviderRateLimit(error);
+    if (retryAfterSeconds) console.warn(JSON.stringify({ level: "warn", scope: "chat.stream.rate_limited", requestId: res.locals.requestId, retryAfterSeconds }));
     if (firstTokenTimedOut) {
       console.warn(JSON.stringify({ level: "warn", scope: "chat.stream.timeout_handled", requestId: res.locals.requestId, timeoutMs: streamFirstTokenTimeoutMs }));
     } else {
       logRequestError("chat.stream", error, res.locals.requestId);
     }
     if (!res.destroyed) {
-      const errorMessage = firstTokenTimedOut
-        ? `${provider} не начал отвечать за ${Math.ceil(streamFirstTokenTimeoutMs / 1000)} секунд. Попробуйте отправить запрос ещё раз чуть позже.`
-        : "Сервис ИИ временно недоступен. Проверьте API-ключ, адрес и доступность модели.";
+      const errorMessage = retryAfterSeconds
+        ? `Провайдер ИИ временно ограничил запросы. Подождите примерно ${retryAfterSeconds} сек. и попробуйте снова.`
+        : firstTokenTimedOut
+          ? `${provider} не начал отвечать за ${Math.ceil(streamFirstTokenTimeoutMs / 1000)} секунд. Попробуйте отправить запрос ещё раз чуть позже.`
+          : "Сервис ИИ временно недоступен. Проверьте API-ключ, адрес и доступность модели.";
       res.write(`data: ${JSON.stringify({ error: errorMessage })}\n\n`);
       res.end();
     }
@@ -1151,8 +1193,11 @@ if (telegramToken) {
         reservation.release();
       }
     } catch (error) {
-      logRequestError("telegram.request", error, "system");
-      await ctx.reply("Сейчас не удалось получить ответ. Попробуй немного позже.");
+      const retryAfterSeconds = activateProviderRateLimit(error);
+      logRequestError("telegram.request", error, "system", retryAfterSeconds ? "warn" : "error");
+      await ctx.reply(retryAfterSeconds
+        ? `Провайдер ИИ временно ограничил запросы. Подожди примерно ${retryAfterSeconds} сек. и попробуй снова.`
+        : "Сейчас не удалось получить ответ. Попробуй немного позже.");
     } finally {
       const currentQuota = telegramQuotas.get(historyKey);
       if (currentQuota) currentQuota.active = Math.max(0, currentQuota.active - 1);
