@@ -1,0 +1,53 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { generateCloudflareImage, ImageProviderError, CLOUDFLARE_IMAGE_MODEL } from "./image-generation.js";
+
+const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]).toString("base64");
+
+function response(status: number, body: unknown, headers: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
+}
+
+test("calls Cloudflare FLUX.1 Schnell with server-side credentials and returns a clean PNG", async () => {
+  let requestUrl = "";
+  let requestInit: RequestInit | undefined;
+  const result = await generateCloudflareImage({
+    accountId: "account-123", apiToken: "secret-token", prompt: "A cinematic mountain landscape",
+    fetchImpl: async (url, init) => {
+      requestUrl = String(url);
+      requestInit = init;
+      return response(200, { success: true, result: { image: png } });
+    }
+  });
+  assert.equal(requestUrl, `https://api.cloudflare.com/client/v4/accounts/account-123/ai/run/${CLOUDFLARE_IMAGE_MODEL}`);
+  assert.equal(new Headers(requestInit?.headers).get("authorization"), "Bearer secret-token");
+  assert.deepEqual(JSON.parse(String(requestInit?.body)), { prompt: "A cinematic mountain landscape", steps: 4 });
+  assert.equal(result.contentType, "image/png");
+  assert.deepEqual(result.bytes, Buffer.from(png, "base64"));
+});
+
+test("rejects missing credentials without making a network request", async () => {
+  await assert.rejects(
+    () => generateCloudflareImage({ accountId: "", apiToken: "", prompt: "test", fetchImpl: async () => { throw new Error("must not call"); } }),
+    (error: unknown) => error instanceof ImageProviderError && error.statusCode === 503
+  );
+});
+
+test("preserves Cloudflare rate-limit retry information", async () => {
+  await assert.rejects(
+    () => generateCloudflareImage({
+      accountId: "account", apiToken: "token", prompt: "test",
+      fetchImpl: async () => response(429, { success: false, errors: [{ message: "rate limited" }] }, { "Retry-After": "75" })
+    }),
+    (error: unknown) => error instanceof ImageProviderError && error.statusCode === 429 && error.retryAfterSeconds === 75
+  );
+});
+
+test("rejects invalid image payloads and non-image bytes", async () => {
+  for (const encoded of ["not base64", Buffer.from("not an image").toString("base64")]) {
+    await assert.rejects(() => generateCloudflareImage({
+      accountId: "account", apiToken: "token", prompt: "test",
+      fetchImpl: async () => response(200, { success: true, result: { image: encoded } })
+    }), ImageProviderError);
+  }
+});
