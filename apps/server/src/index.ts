@@ -1037,7 +1037,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     }
     if (!res.destroyed) {
       const errorMessage = firstTokenTimedOut
-        ? "Qwen не начал отвечать за 45 секунд. Попробуйте отправить запрос ещё раз чуть позже."
+        ? `Qwen не начал отвечать за ${Math.ceil(streamFirstTokenTimeoutMs / 1000)} секунд. Попробуйте отправить запрос ещё раз чуть позже.`
         : "Сервис Qwen временно недоступен. Проверьте API-ключ, адрес и доступность модели.";
       res.write(`data: ${JSON.stringify({ error: errorMessage })}\n\n`);
       res.end();
