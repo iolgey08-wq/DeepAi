@@ -252,6 +252,7 @@ test("optimized context fitting matches the estimator for every candidate suffix
     assert.ok(fittedAtExactBudget);
     assert.deepEqual(fittedAtExactBudget.messages, suffix);
     assert.equal(fittedAtExactBudget.droppedMessages, start);
+    assert.equal(fittedAtExactBudget.estimatedTokens, exact);
     if (exact > 0) {
       const fittedBelowBudget = fitConversationToInputBudget(messages, exact - 1, "test instructions");
       if (fittedBelowBudget) {
