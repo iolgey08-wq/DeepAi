@@ -45,7 +45,7 @@ export function fitConversationToInputBudget(
   messages: DeepAiMessage[],
   maxInputTokens: number,
   instructions = assistantInstructions
-): { messages: DeepAiMessage[]; droppedMessages: number } | null {
+): { messages: DeepAiMessage[]; droppedMessages: number; estimatedTokens: number } | null {
   if (messages.length === 0) return null;
   // Precompute each message's serialized text and attachment allowance once.
   // JSON.stringify([a, b]) is exactly "[" + stringify(a) + "," + stringify(b) + "]".
@@ -79,7 +79,7 @@ export function fitConversationToInputBudget(
     const textBytes = 2 + suffixTextBytes[start] + count - 1 + instructionBytes;
     const estimatedTokens = Math.ceil(textBytes / 3) + suffixAttachmentTokens[start];
     if (estimatedTokens <= maxInputTokens) {
-      return { messages: messages.slice(start), droppedMessages: start };
+      return { messages: messages.slice(start), droppedMessages: start, estimatedTokens };
     }
     if (start === messages.length - 1) break;
     start += 1;
