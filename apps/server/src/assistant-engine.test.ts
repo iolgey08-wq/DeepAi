@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assistantInstructions, calculateDailyTokenBudget, reserveDailyTokenBudget, estimateInputTokens, fitConversationToInputBudget, resetDailyTokenUsage, getAssistantInstructions, getAssistantTools, toResponsesInput, selectReasoningEffort } from "./assistant-engine.js";
+import { assistantInstructions, getProviderTokenBudget, calculateDailyTokenBudget, reserveDailyTokenBudget, estimateInputTokens, fitConversationToInputBudget, resetDailyTokenUsage, getAssistantInstructions, getAssistantTools, toResponsesInput, selectReasoningEffort } from "./assistant-engine.js";
+
+test("Groq request budgets preserve headroom under the free-tier 8K TPM limit", () => {
+  assert.deepEqual(getProviderTokenBudget({
+    provider: "groq", configuredInputTokens: 32_000, configuredOutputTokens: 8_000, estimatedInputTokens: 4_500
+  }), { inputLimit: 6_000, outputLimit: 3_000 });
+  assert.deepEqual(getProviderTokenBudget({
+    provider: "groq", configuredInputTokens: 4_000, configuredOutputTokens: 1_000, estimatedInputTokens: 5_000
+  }), { inputLimit: 4_000, outputLimit: 1_000 });
+  assert.deepEqual(getProviderTokenBudget({
+    provider: "other", configuredInputTokens: 32_000, configuredOutputTokens: 8_000, estimatedInputTokens: 4_500
+  }), { inputLimit: 32_000, outputLimit: 8_000 });
+});
 
 test("Qwen reasoning stays fast for simple chat and adapts to task complexity", () => {
   assert.equal(selectReasoningEffort([{ role: "user", content: "Привет! Как дела?" }]), "none");
