@@ -11,7 +11,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool, type PoolClient } from "pg";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fitConversationToInputBudget, getAssistantInstructions } from "./assistant-engine.js";
+import { reserveDailyTokenBudget, resetDailyTokenUsage, estimateInputTokens, fitConversationToInputBudget, getAssistantInstructions, selectReasoningEffort } from "./assistant-engine.js";
 import { BoundedCache } from "./bounded-cache.js";
 import { withTransaction } from "./database-transaction.js";
 import { ConcurrencyGate } from "./concurrency-gate.js";
@@ -47,7 +47,7 @@ const qwen = qwenApiKey ? new OpenAI({ apiKey: qwenApiKey, baseURL: qwenBaseUrl,
 const groq = groqApiKey ? new OpenAI({ apiKey: groqApiKey, baseURL: groqBaseUrl, timeout: providerTimeoutMs, maxRetries: providerMaxRetries }) : null;
 const ai = groq ?? qwen;
 const activeBaseUrl = groq ? groqBaseUrl : qwenBaseUrl;
-const reasoningEffort = "high";
+const reasoningEffort = "adaptive (none/medium/high)";
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
 const accountAuthEnabled = Boolean(process.env.DATABASE_URL);
 const adminUnlockCode = process.env.ADMIN_UNLOCK_CODE;
@@ -917,7 +917,8 @@ const diagnosticsLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standard
 app.get("/api/diagnostics/model", requireAccess, diagnosticsLimiter, async (_req, res) => {
   if (!ai) return res.status(503).json({ ready: false, stage: "configuration", model, error: "No AI provider API key is configured" });
   try {
-    const response = await ai.chat.completions.create({ model, messages: [{ role: "user", content: "Ответь одним словом: готово." }], max_tokens: 32 });
+    const diagnosticMessages = [{ role: "user" as const, content: "Ответь одним словом: готово." }];
+    const response = await ai.chat.completions.create({ model, messages: diagnosticMessages, max_tokens: 32, ...getGroqReasoningOptions(diagnosticMessages) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming);
     const reply = response.choices[0]?.message?.content;
     return res.json({ ready: typeof reply === "string" && Boolean(reply.trim()), inferenceTested: true, model, reply: typeof reply === "string" ? reply.trim() : "", usage: response.usage });
   } catch (error) {
@@ -962,6 +963,14 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
 
 type AssistantRequestMessage = ChatMessage;
 
+function getGroqReasoningOptions(messages: AssistantRequestMessage[]) {
+  if (!groq || model !== "qwen/qwen3.8-27b") return {};
+  return {
+    reasoning_effort: selectReasoningEffort(messages),
+    reasoning_format: "hidden"
+  };
+}
+
 function toProviderMessages(messages: AssistantRequestMessage[]) {
   const result: Array<{ role: "system" | "user" | "assistant"; content: any }> = [
     { role: "system", content: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) }
@@ -975,7 +984,7 @@ function toProviderMessages(messages: AssistantRequestMessage[]) {
 }
 async function generateReply(messages: AssistantRequestMessage[], maxOutputTokens = limits.outputTokens, signal?: AbortSignal, selectedModel = model) {
   if (!ai) throw new Error("No AI provider API key is configured on the server");
-  const completion = await ai.chat.completions.create({ model: selectedModel, messages: toProviderMessages(messages), max_tokens: maxOutputTokens }, { signal });
+  const completion = await ai.chat.completions.create({ model: selectedModel, messages: toProviderMessages(messages), max_tokens: maxOutputTokens, ...getGroqReasoningOptions(messages) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming, { signal });
   const content = completion.choices[0]?.message?.content;
   const text = typeof content === "string" ? content.trim() : "";
   return { text: text || "Модель не вернула текстовый ответ. Попробуйте ещё раз.", usage: completion.usage ? { input_tokens: completion.usage.prompt_tokens, output_tokens: completion.usage.completion_tokens } : undefined, incomplete: completion.choices[0]?.finish_reason === "length", incompleteReason: completion.choices[0]?.finish_reason === "length" ? "max_output_tokens" : undefined };
@@ -1068,7 +1077,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   firstTokenTimeout.unref();
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.started", requestId: res.locals.requestId, model, messageCount: fitted.messages.length, estimatedInputTokens: estimated }));
   try {
-    const stream = await ai.chat.completions.create({ model, messages: toProviderMessages(fitted.messages), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true } }, { signal: controller.signal, maxRetries: 0 });
+    const stream = await ai.chat.completions.create({ model, messages: toProviderMessages(fitted.messages), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true }, ...getGroqReasoningOptions(fitted.messages) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming, { signal: controller.signal, maxRetries: 0 });
     let inputTokens: number | undefined, outputTokens: number | undefined;
     for await (const chunk of stream) {
       if (res.destroyed) break;
