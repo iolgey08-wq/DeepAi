@@ -1437,10 +1437,10 @@ export default function App() {
       <section ref={imageDialogRef} tabIndex={-1} className="admin-dialog image-dialog" role="dialog" aria-modal="true" aria-labelledby="image-title">
         <div className="admin-dialog-head"><div><div className="admin-kicker">DEEPAI IMAGE</div><h2 id="image-title">Генератор изображений</h2></div><button className="admin-close" type="button" onClick={() => setImageDialogOpen(false)} disabled={imageBusy} aria-label="Закрыть">×</button></div>
         <form className="image-generator-form" onSubmit={(event) => void generateImage(event)}>
-          <p className="image-footnote">Бесплатная генерация через Pollinations: квадратное изображение до 768×768. Из-за бесплатного режима доступен один запрос примерно раз в 45 секунд на весь сервер; на изображении может быть водяной знак.</p>
+          <p className="image-footnote">Cloudflare Workers AI · FLUX.1 Schnell. Изображения без рекламных водяных знаков. Бесплатная дневная квота Cloudflare; скорость зависит от загрузки сервиса.</p>
           <label htmlFor="image-prompt">Опишите изображение</label>
-          <textarea id="image-prompt" value={imagePrompt} onChange={(event) => setImagePrompt(event.target.value)} maxLength={4000} rows={4} placeholder="Например: футуристический город ночью, кинематографичный свет, высокая детализация" required/>
-          <div className="image-prompt-meta"><span>Чем точнее описание, тем лучше результат</span><span>{imagePrompt.length}/4000</span></div>
+          <textarea id="image-prompt" value={imagePrompt} onChange={(event) => setImagePrompt(event.target.value)} maxLength={2048} rows={4} placeholder="Например: футуристический город ночью, кинематографичный свет, высокая детализация" required/>
+          <div className="image-prompt-meta"><span>Чем точнее описание, тем лучше результат</span><span>{imagePrompt.length}/2048</span></div>
           <button type="submit" disabled={imageBusy || imageRetryAfter > 0 || !imagePrompt.trim()}>{imageBusy ? "Создаём…" : imageRetryAfter > 0 ? `Повторить через ${imageRetryAfter} сек.` : "Создать изображение"}</button>
         </form>
         {imageError && <p className="image-error" role="alert">{imageError}</p>}
@@ -1451,7 +1451,7 @@ export default function App() {
             <a href={generatedImage} download={generatedImage.startsWith("data:image/jpeg") ? "deepai-image.jpg" : generatedImage.startsWith("data:image/webp") ? "deepai-image.webp" : "deepai-image.png"}><Download size={15}/> Сохранить изображение</a>
           </div>
         </div>}
-        <p className="image-footnote">Генерация работает отдельно от Qwen и не меняет модель текстового чата.</p>
+        <p className="image-footnote">Модель генерации: FLUX.1 Schnell · Cloudflare Workers AI. Генератор работает отдельно от Qwen.</p>
       </section>
     </div>}
     {settingsOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
