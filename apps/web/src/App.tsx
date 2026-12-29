@@ -185,7 +185,16 @@ export default function App() {
     // connection screen indefinitely if the server or database stalls.
     const generation = accountSyncGeneration.current;
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 10_000);
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      // Release the startup UI even if a stale browser bundle or fetch implementation
+      // does not deliver the abort rejection promptly.
+      if (generation === accountSyncGeneration.current) {
+        setAuthRequired(false);
+        setStatus("offline");
+        setAuthChecking(false);
+      }
+    }, 8_000);
     fetch("/api/auth/status", { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error("Authentication status unavailable");
