@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assistantInstructions, calculateDailyTokenBudget, reserveDailyTokenBudget, estimateInputTokens, fitConversationToInputBudget, resetDailyTokenUsage, getAssistantInstructions, getAssistantTools, toResponsesInput } from "./assistant-engine.js";
+import { assistantInstructions, calculateDailyTokenBudget, reserveDailyTokenBudget, estimateInputTokens, fitConversationToInputBudget, resetDailyTokenUsage, getAssistantInstructions, getAssistantTools, toResponsesInput, selectReasoningEffort } from "./assistant-engine.js";
+
+test("Qwen reasoning stays fast for simple chat and adapts to task complexity", () => {
+  assert.equal(selectReasoningEffort([{ role: "user", content: "Привет! Как дела?" }]), "none");
+  assert.equal(selectReasoningEffort([{ role: "user", content: "Напиши функцию на TypeScript и найди ошибку в коде" }]), "medium");
+  assert.equal(selectReasoningEffort([{ role: "user", content: "Проведи глубокий анализ архитектуры и дай максимально подробный аудит" }]), "high");
+});
 
 test("assistant instructions use real section line breaks", () => {
   assert.match(assistantInstructions, /IDENTITY\n/);
