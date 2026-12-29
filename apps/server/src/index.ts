@@ -934,7 +934,79 @@ app.get("/api/diagnostics/model", requireAccess, diagnosticsLimiter, async (_req
 
 
 const imageGenerationLimiter = rateLimit({ windowMs: 5 * 60_000, limit: 3, standardHeaders: "draft-8", legacyHeaders: false });
-app.post("/api/images/generate", requireAccess, imageGenerationLimiter, express.json({ limit: "32kb" }), (_req, res) => res.status(503).json({ error: "Генерация изображений временно отключена в текущей конфигурации." }));
+const pollinationsClassicCooldownMs = 45_000;
+const pollinationsImageTimeoutMs = 90_000;
+const maxGeneratedImageBytes = 8 * 1024 * 1024;
+let pollinationsImageCooldownUntil = 0;
+
+app.post("/api/images/generate", requireAccess, imageGenerationLimiter, express.json({ limit: "32kb" }), async (req, res) => {
+  const parsed = imageGenerationSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Добавьте описание изображения длиной до 4 000 символов." });
+
+  const now = Date.now();
+  const remainingCooldown = Math.max(0, Math.ceil((pollinationsImageCooldownUntil - now) / 1000));
+  if (remainingCooldown > 0) {
+    res.setHeader("Retry-After", String(remainingCooldown));
+    return res.status(429).json({ error: `Бесплатная генерация ограничена: следующий запрос будет доступен примерно через ${remainingCooldown} сек.`, retryAfterSeconds: remainingCooldown });
+  }
+
+  // The keyless Pollinations Classic endpoint allows one image per 45 seconds per
+  // outbound IP. Reserve the shared cooldown before calling it to prevent races.
+  pollinationsImageCooldownUntil = now + pollinationsClassicCooldownMs;
+  const startedAt = Date.now();
+  const requestId = res.locals.requestId as string;
+  const imageUrl = new URL(`https://image.pollinations.ai/prompt/${encodeURIComponent(parsed.data.prompt)}`);
+  imageUrl.searchParams.set("width", "768");
+  imageUrl.searchParams.set("height", "768");
+
+  console.info(JSON.stringify({ level: "info", scope: "image.generate.started", requestId, provider: "Pollinations Classic", width: 768, height: 768 }));
+  try {
+    const response = await fetch(imageUrl, {
+      method: "GET",
+      headers: { Accept: "image/png, image/jpeg, image/webp" },
+      signal: AbortSignal.timeout(pollinationsImageTimeoutMs),
+      redirect: "follow"
+    });
+    if (!response.ok) {
+      const retryAfterHeader = response.headers.get("retry-after");
+      const retryAfter = retryAfterHeader ? Math.min(300, Math.max(1, Number(retryAfterHeader) || 45)) : response.status === 402 || response.status === 429 ? 45 : 0;
+      if (retryAfter > 0) {
+        pollinationsImageCooldownUntil = Math.max(pollinationsImageCooldownUntil, Date.now() + retryAfter * 1000);
+        res.setHeader("Retry-After", String(retryAfter));
+      }
+      console.warn(JSON.stringify({ level: "warn", scope: "image.generate.provider_error", requestId, status: response.status, retryAfterSeconds: retryAfter || undefined }));
+      return res.status(response.status === 402 || response.status === 429 ? 429 : 502).json({
+        error: retryAfter > 0
+          ? `Сервис бесплатной генерации ограничил запросы. Попробуйте через ${retryAfter} сек.`
+          : "Сервис генерации изображений временно недоступен. Попробуйте позже.",
+        ...(retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {})
+      });
+    }
+
+    const contentType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    if (!["image/png", "image/jpeg", "image/webp"].includes(contentType)) {
+      console.warn(JSON.stringify({ level: "warn", scope: "image.generate.invalid_content_type", requestId, contentType: contentType.slice(0, 80) }));
+      return res.status(502).json({ error: "Сервис генерации вернул неподдерживаемый формат изображения." });
+    }
+    const declaredLength = Number(response.headers.get("content-length") ?? 0);
+    if (declaredLength > maxGeneratedImageBytes) {
+      return res.status(502).json({ error: "Полученное изображение превышает допустимый размер 8 МБ." });
+    }
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length === 0 || bytes.length > maxGeneratedImageBytes) {
+      return res.status(502).json({ error: "Сервис вернул пустое изображение или файл слишком большого размера." });
+    }
+    const image = `data:${contentType};base64,${bytes.toString("base64")}`;
+    console.info(JSON.stringify({ level: "info", scope: "image.generate.completed", requestId, elapsedMs: Date.now() - startedAt, bytes: bytes.length, contentType }));
+    return res.json({ image, contentType, bytes: bytes.length, provider: "Pollinations Classic" });
+  } catch (error) {
+    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    logRequestError("image.generate", error, requestId, "warn");
+    return res.status(502).json({
+      error: timedOut ? "Генерация заняла слишком много времени. Попробуйте ещё раз позже." : "Не удалось связаться с сервисом генерации изображений."
+    });
+  }
+});
 
 
 app.get("/api/capabilities", requireAccess, (_req, res) => {
