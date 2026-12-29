@@ -1075,7 +1075,8 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     }
   }, streamFirstTokenTimeoutMs);
   firstTokenTimeout.unref();
-  console.info(JSON.stringify({ level: "info", scope: "chat.stream.started", requestId: res.locals.requestId, model, messageCount: fitted.messages.length, estimatedInputTokens: estimated }));
+  const selectedReasoningEffort = groq && model === "qwen/qwen3.8-27b" ? selectReasoningEffort(fitted.messages) : "not_applicable";
+  console.info(JSON.stringify({ level: "info", scope: "chat.stream.started", requestId: res.locals.requestId, model, reasoningEffort: selectedReasoningEffort, messageCount: fitted.messages.length, estimatedInputTokens: estimated }));
   try {
     const stream = await ai.chat.completions.create({ model, messages: toProviderMessages(fitted.messages), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true }, ...getGroqReasoningOptions(fitted.messages) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming, { signal: controller.signal, maxRetries: 0 });
     let inputTokens: number | undefined, outputTokens: number | undefined;
