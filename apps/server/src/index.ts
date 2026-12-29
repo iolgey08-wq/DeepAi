@@ -947,7 +947,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
   const requestMessages = fittedContext.messages;
   const usage = getUsage(req);
-  const estimatedInput = estimateInputTokens(requestMessages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  const estimatedInput = fittedContext.estimatedTokens;
   const reservation = reserveDailyTokenBudget(usage, {
     estimatedInput,
     dailyInputLimit: limits.dailyInputTokens,
@@ -987,7 +987,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.prepared", requestId: res.locals.requestId, elapsedMs: Date.now() - requestStartedAt, messageCount: preparedStreamMessages.length, attachmentCount: parsed.data.messages.reduce((total, message) => total + (message.files?.length ?? 0), 0) }));
   const fitted = fitConversationToInputBudget(preparedStreamMessages, limits.inputTokens, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
   if (!fitted) return res.status(413).json({ error: "Последнее сообщение превышает лимит контекста." });
-  const estimated = estimateInputTokens(fitted.messages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  const estimated = fitted.estimatedTokens;
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.context_ready", requestId: res.locals.requestId, elapsedMs: Date.now() - requestStartedAt, messageCount: fitted.messages.length, estimatedInputTokens: estimated, droppedMessages: fitted.droppedMessages }));
   const reservation = reserveDailyTokenBudget(getUsage(req), { estimatedInput: estimated, dailyInputLimit: limits.dailyInputTokens, dailyOutputLimit: limits.dailyOutputTokens, requestOutputLimit: limits.outputTokens });
   if (!reservation) return res.status(429).json({ error: "Достигнут дневной лимит токенов. Попробуйте завтра." });
@@ -1089,7 +1089,7 @@ if (telegramToken) {
         return;
       }
       const requestMessages = fittedContext.messages;
-      const estimatedInput = estimateInputTokens(requestMessages, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+      const estimatedInput = fittedContext.estimatedTokens;
       if (fittedContext.droppedMessages > 0) {
         await ctx.reply("Для продолжения я сократил старую часть истории диалога, сохранив последние сообщения.");
       }
