@@ -37,6 +37,7 @@ const qwenBaseUrl = (process.env.QWEN_BASE_URL?.trim() || "https://77-91-100-31.
 const qwenApiKey = process.env.QWEN_API_KEY;
 const providerTimeoutMs = positiveInt(process.env.QWEN_TIMEOUT_MS, 120_000);
 const providerMaxRetries = nonNegativeInt(process.env.QWEN_MAX_RETRIES, 1);
+const streamFirstTokenTimeoutMs = positiveInt(process.env.QWEN_FIRST_TOKEN_TIMEOUT_MS, 45_000);
 const qwen = qwenApiKey ? new OpenAI({ apiKey: qwenApiKey, baseURL: qwenBaseUrl, timeout: providerTimeoutMs, maxRetries: providerMaxRetries }) : null;
 const reasoningEffort = "high";
 const accessPassword = process.env.APP_ACCESS_PASSWORD;
@@ -999,9 +1000,16 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   if (fitted.droppedMessages) res.write(`data: ${JSON.stringify({ contextTruncated: true, droppedMessages: fitted.droppedMessages })}\n\n`);
   const streamStartedAt = Date.now();
   let firstTokenLogged = false;
+  const firstTokenTimeout = setTimeout(() => {
+    if (!firstTokenLogged && !res.destroyed) {
+      console.warn(JSON.stringify({ level: "warn", scope: "chat.stream.first_token_timeout", requestId: res.locals.requestId, timeoutMs: streamFirstTokenTimeoutMs }));
+      controller.abort();
+    }
+  }, streamFirstTokenTimeoutMs);
+  firstTokenTimeout.unref();
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.started", requestId: res.locals.requestId, model, messageCount: fitted.messages.length, estimatedInputTokens: estimated }));
   try {
-    const stream = await qwen.chat.completions.create({ model, messages: toQwenMessages(fitted.messages), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true } }, { signal: controller.signal });
+    const stream = await qwen.chat.completions.create({ model, messages: toQwenMessages(fitted.messages), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true } }, { signal: controller.signal, maxRetries: 0 });
     let inputTokens: number | undefined, outputTokens: number | undefined;
     for await (const chunk of stream) {
       if (res.destroyed) break;
@@ -1009,6 +1017,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
       if (typeof delta === "string" && delta) {
         if (!firstTokenLogged) {
           firstTokenLogged = true;
+          clearTimeout(firstTokenTimeout);
           console.info(JSON.stringify({ level: "info", scope: "chat.stream.first_token", requestId: res.locals.requestId, elapsedMs: Date.now() - streamStartedAt }));
         }
         res.write(`data: ${JSON.stringify({ delta })}\n\n`);
@@ -1021,7 +1030,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   } catch (error) {
     logRequestError("chat.stream", error, res.locals.requestId);
     if (!res.destroyed) { res.write(`data: ${JSON.stringify({ error: "Сервис Qwen временно недоступен. Проверьте API-ключ, адрес и доступность модели." })}\n\n`); res.end(); }
-  } finally { clearInterval(heartbeat); reservation.release(); }
+  } finally { clearTimeout(firstTokenTimeout); clearInterval(heartbeat); reservation.release(); }
 });
 
 
