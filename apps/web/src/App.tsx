@@ -681,6 +681,19 @@ export default function App() {
       const decoder = new TextDecoder();
       let buffer = "";
       let answer = "";
+      let renderTimer: ReturnType<typeof setTimeout> | null = null;
+
+      // Coalesce tiny provider chunks into short UI updates instead of forcing
+      // React/Markdown to re-render the entire growing answer for every chunk.
+      const flushAnswer = () => {
+        if (renderTimer !== null) {
+          clearTimeout(renderTimer);
+          renderTimer = null;
+        }
+        if (requestGeneration === accountSyncGeneration.current && answer) {
+          setMessages([...next, { role: "assistant", content: answer }]);
+        }
+      };
 
       const processLine = (line: string) => {
         if (requestGeneration !== accountSyncGeneration.current || !line.startsWith("data: ")) return;
@@ -688,7 +701,7 @@ export default function App() {
         if (payload.error) throw new Error(payload.error);
         if (payload.delta) {
           answer += payload.delta;
-          setMessages([...next, { role: "assistant", content: answer }]);
+          if (renderTimer === null) renderTimer = setTimeout(flushAnswer, 40);
         }
       };
 
@@ -703,6 +716,7 @@ export default function App() {
       buffer += decoder.decode();
       if (requestGeneration !== accountSyncGeneration.current) return;
       if (buffer.trim()) processLine(buffer.trimEnd());
+      flushAnswer();
       if (!answer) setMessages([...next, { role: "assistant", content: "Модель вернула пустой ответ. Попробуйте ещё раз." }]);
     } catch (error) {
       if (requestGeneration === accountSyncGeneration.current && !(error instanceof Error && error.name === "AbortError")) {
