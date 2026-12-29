@@ -181,10 +181,16 @@ export default function App() {
 
   useEffect(() => {
     // A delayed mount-time status response must not overwrite a newer login,
-    // logout, or account-deletion transition.
+    // logout, or account-deletion transition. Never leave the app on its
+    // connection screen indefinitely if the server or database stalls.
     const generation = accountSyncGeneration.current;
-    fetch("/api/auth/status")
-      .then((response) => response.json())
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 10_000);
+    fetch("/api/auth/status", { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error("Authentication status unavailable");
+        return response.json();
+      })
       .then((data: { required: boolean; authenticated: boolean; mode?: string }) => {
         if (generation !== accountSyncGeneration.current) return;
         const isAccountSession = data.mode === "accounts" && data.authenticated;
@@ -229,11 +235,19 @@ export default function App() {
         setAccountMode(data.mode === "accounts");
       })
       .catch(() => {
-        if (generation === accountSyncGeneration.current) setAuthRequired(false);
+        if (generation === accountSyncGeneration.current) {
+          setAuthRequired(false);
+          setStatus("offline");
+        }
       })
       .finally(() => {
+        window.clearTimeout(timeout);
         if (generation === accountSyncGeneration.current) setAuthChecking(false);
       });
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
   useEffect(() => {
     if (!accountMode || !authenticated) return;
