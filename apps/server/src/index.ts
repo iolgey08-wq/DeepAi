@@ -921,7 +921,12 @@ app.get("/api/diagnostics/model", requireAccess, diagnosticsLimiter, async (_req
     const reply = response.choices[0]?.message?.content;
     return res.json({ ready: typeof reply === "string" && Boolean(reply.trim()), inferenceTested: true, model, reply: typeof reply === "string" ? reply.trim() : "", usage: response.usage });
   } catch (error) {
-    logRequestError("diagnostics.inference", error, res.locals.requestId);
+    const retryAfterSeconds = activateProviderRateLimit(error);
+    logRequestError("diagnostics.inference", error, res.locals.requestId, retryAfterSeconds ? "warn" : "error");
+    if (retryAfterSeconds) {
+      res.setHeader("Retry-After", String(retryAfterSeconds));
+      return res.status(429).json({ ready: false, inferenceTested: true, requestId: res.locals.requestId, retryAfterSeconds, error: `Провайдер ИИ временно ограничил запросы. Подождите примерно ${retryAfterSeconds} сек.` });
+    }
     return res.status(502).json({ ready: false, inferenceTested: true, requestId: res.locals.requestId, error: `${provider} API request failed. Check key, model access and provider limits.` });
   }
 });
@@ -1156,6 +1161,11 @@ if (telegramToken) {
     quota.active += 1;
     telegramActiveGenerations += 1;
     try {
+      const cooldownSeconds = providerCooldownSeconds();
+      if (cooldownSeconds > 0) {
+        await ctx.reply(`Провайдер ИИ временно ограничил запросы. Подожди примерно ${cooldownSeconds} сек. и попробуй снова.`);
+        return;
+      }
       await ctx.replyWithChatAction("typing");
       const history = await loadTelegramHistory(historyKey);
       history.push({ role: "user", content: text });
