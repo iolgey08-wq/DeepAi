@@ -234,3 +234,27 @@ test("daily rollover isolates in-flight reservations from the new day's budget",
   assert.equal(nextDay.active, 1);
   newReservation.release();
 });
+
+test("optimized context fitting matches the estimator for every candidate suffix", () => {
+  const messages = [
+    { role: "user" as const, content: "старый вопрос ".repeat(80), images: ["data:image/png;base64,AAAA"] },
+    { role: "assistant" as const, content: "старый ответ ".repeat(90) },
+    { role: "user" as const, content: "новый вопрос ".repeat(120), files: [{ filename: "note.txt", data: "data:text/plain;base64,AAAA" }] },
+    { role: "assistant" as const, content: "ответ ".repeat(50) },
+    { role: "user" as const, content: "текущий запрос" }
+  ];
+  for (let start = 0; start < messages.length; start += 1) {
+    const suffix = messages.slice(start);
+    const exact = estimateInputTokens(suffix, "test instructions");
+    const fittedAtExactBudget = fitConversationToInputBudget(messages, exact, "test instructions");
+    assert.ok(fittedAtExactBudget);
+    assert.deepEqual(fittedAtExactBudget.messages, suffix);
+    assert.equal(fittedAtExactBudget.droppedMessages, start);
+    if (exact > 0) {
+      const fittedBelowBudget = fitConversationToInputBudget(messages, exact - 1, "test instructions");
+      if (fittedBelowBudget?.droppedMessages === start) {
+        assert.ok(estimateInputTokens(fittedBelowBudget.messages, "test instructions") <= exact - 1);
+      }
+    }
+  }
+});
