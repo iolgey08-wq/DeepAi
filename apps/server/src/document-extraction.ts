@@ -51,8 +51,10 @@ export async function extractDocumentAttachments(messages: ChatMessage[]): Promi
       output.push(message);
       continue;
     }
-    const documents: string[] = [];
-    for (const file of message.files) {
+    // Each message allows at most two attachments. Extract those files in
+    // parallel so a pair of PDFs does not pay two full parsing times in series.
+    // Keep message order stable and avoid unbounded cross-message concurrency.
+    const documents = await Promise.all(message.files.map(async (file) => {
       const extension = file.filename.split(".").pop()?.toLowerCase();
       const extracted = extension === "txt"
         ? decodeText(file.data)
@@ -60,8 +62,8 @@ export async function extractDocumentAttachments(messages: ChatMessage[]): Promi
           ? await extractPdf(file.data)
           : "";
       if (!extracted.trim()) throw new Error(`В файле «${file.filename}» нет доступного текста.`);
-      documents.push(`[Содержимое документа: ${file.filename}]\n${extracted.slice(0, MAX_EXTRACTED_CHARS)}`);
-    }
+      return `[Содержимое документа: ${file.filename}]\n${extracted.slice(0, MAX_EXTRACTED_CHARS)}`;
+    }));
     output.push({
       ...message,
       content: [message.content, ...documents].filter(Boolean).join("\n\n"),
