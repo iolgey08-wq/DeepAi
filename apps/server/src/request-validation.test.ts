@@ -58,7 +58,7 @@ test("accepts an optional bounded model identifier and boolean capability flags"
 test("validates bounded image generation prompts", () => {
   assert.equal(imageGenerationSchema.safeParse({ prompt: "A quiet mountain lake at sunrise" }).success, true);
   assert.equal(imageGenerationSchema.safeParse({ prompt: "   " }).success, false);
-  assert.equal(imageGenerationSchema.safeParse({ prompt: "x".repeat(4001) }).success, false);
+  assert.equal(imageGenerationSchema.safeParse({ prompt: "x".repeat(2049) }).success, false);
   assert.equal(imageGenerationSchema.safeParse({ prompt: 123 }).success, false);
 });
 
