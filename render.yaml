@@ -6,7 +6,7 @@ services:
     plan: free
     autoDeployTrigger: checksPass
     buildCommand: corepack enable && pnpm install --frozen-lockfile=false --prod=false && pnpm build
-    startCommand: pnpm start
+    startCommand: node apps/server/dist/index.js
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
