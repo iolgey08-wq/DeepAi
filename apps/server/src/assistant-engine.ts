@@ -30,6 +30,23 @@ export const assistantInstructions = [
   "Answer the user's request fully. Avoid filler, repetitive disclaimers, and unnecessary follow-up questions. End with a concrete next step only when it is genuinely useful."
 ].join("\n");
 
+export type QwenReasoningEffort = "none" | "medium" | "high";
+
+/**
+ * Keep ordinary chat in fast instruct mode and reserve deeper reasoning for tasks
+ * where it is likely to improve correctness.
+ */
+export function selectReasoningEffort(messages: Array<Pick<DeepAiMessage, "role" | "content">>): QwenReasoningEffort {
+  const latestUserMessage = [...messages].reverse().find((message) => message.role === "user")?.content.toLowerCase() ?? "";
+  if (!latestUserMessage) return "none";
+
+  const highComplexity = /deep dive|comprehensive analysis|formal proof|rigorous analysis|maximum detail|глубок(?:ий|ого|ую) анализ|максимально подробно|строгое доказательство|докажи формально|подробный аудит|сложная математическ(?:ая|ую) задача/i;
+  if (highComplexity.test(latestUserMessage)) return "high";
+
+  const reasoningTasks = /\b(code|coding|program(?:ming)?|debug(?:ging)?|algorithm|architecture|refactor|typescript|javascript|python|math|mathematics|equation|calculate|proof|logic|analy[sz]e|compare|comparison|plan|strategy|step by step)\b|код|программ|отлад|ошибк|алгоритм|архитектур|рефактор|математ|уравнен|вычисл|докаж|доказ|логик|проанализ|сравни|сравнен|план|стратег|по шагам|пошаг|рассчитай|рассчитать/i;
+  return reasoningTasks.test(latestUserMessage) ? "medium" : "none";
+}
+
 export function estimateInputTokens(messages: DeepAiMessage[], instructions = assistantInstructions): number {
   // A deliberately conservative UTF-8 byte estimate, not the model tokenizer's exact count.
   const textOnly = messages.map(({ role, content }) => ({ role, content }));
