@@ -80,7 +80,20 @@ async function extractPdf(dataUrl: string) {
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      const pageText = content.items.map((item) => "str" in item ? item.str : "").join(" ").replace(/\s+/gu, " ").trim();
+      const positioned = content.items.flatMap((item) => "str" in item && "transform" in item
+        ? [{ text: item.str, x: item.transform[4], y: item.transform[5], width: "width" in item ? item.width : 0 }]
+        : []).filter((item) => item.text.trim()).sort((a, b) => Math.abs(b.y - a.y) > 2 ? b.y - a.y : a.x - b.x);
+      const lines: Array<{ y: number; text: string; right: number }> = [];
+      for (const item of positioned) {
+        const existing = lines.find((candidate) => Math.abs(candidate.y - item.y) <= 2);
+        if (!existing) lines.push({ y: item.y, text: item.text.trim(), right: item.x + item.width });
+        else {
+          const gap = item.x - existing.right;
+          existing.text += (gap > 18 ? "\t" : " ") + item.text.trim();
+          existing.right = Math.max(existing.right, item.x + item.width);
+        }
+      }
+      const pageText = lines.sort((a, b) => b.y - a.y).map((entry) => entry.text).join("\n").replace(/[ \t]+/gu, " ").trim();
       if (pageText) pages.push(pageText);
       total += pageText.length;
       if (total > MAX_EXTRACTED_CHARS) throw new Error("В PDF слишком много текста для одного запроса.");
