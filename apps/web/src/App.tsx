@@ -743,8 +743,11 @@ export default function App() {
           renderTimer = null;
         }
         const parsedAnswer = thinkingModeEnabled ? splitThinkingSummary(answer, final) : { content: answer, summary: "", pending: false };
-        if (requestGeneration === accountSyncGeneration.current && (parsedAnswer.content || parsedAnswer.summary || parsedAnswer.pending)) {
-          setMessages([...next, { role: "assistant", content: parsedAnswer.content, ...(thinkingModeEnabled ? { thinkingMode: true, ...(parsedAnswer.summary ? { reasoningSummary: parsedAnswer.summary } : {}) } : {}) }]);
+        const finalContent = final && thinkingModeEnabled && parsedAnswer.summary && !parsedAnswer.content
+          ? "Анализ завершён, но модель не сформировала итоговый ответ. Попробуйте повторить запрос."
+          : parsedAnswer.content;
+        if (requestGeneration === accountSyncGeneration.current && (finalContent || parsedAnswer.summary || parsedAnswer.pending)) {
+          setMessages([...next, { role: "assistant", content: finalContent, ...(thinkingModeEnabled ? { thinkingMode: true, ...(parsedAnswer.summary ? { reasoningSummary: parsedAnswer.summary } : {}) } : {}) }]);
         }
       };
 
