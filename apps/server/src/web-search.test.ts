@@ -23,6 +23,19 @@ test("removes duplicate URLs from RSS search results", () => {
   ]);
 });
 
+test("deduplicates equivalent URLs after removing tracking parameters and fragments", () => {
+  const xml = `<rss>
+    <item><title>First result</title><link>https://example.com/story?utm_source=newsletter&amp;id=42#top</link><description>First description.</description></item>
+    <item><title>Duplicate result</title><link>https://example.com/story?id=42&amp;fbclid=tracking</link><description>Duplicate description.</description></item>
+    <item><title>Different result</title><link>https://example.com/story?id=43</link><description>Another description.</description></item>
+  </rss>`;
+  const results = parseBingRss(xml);
+  assert.deepEqual(results.map((result) => result.url), [
+    "https://example.com/story?id=42",
+    "https://example.com/story?id=43"
+  ]);
+});
+
 test("limits the number of RSS results", () => {
   const xml = Array.from({ length: 8 }, (_, i) => `<item><title>Title ${i}</title><link>https://example.com/${i}</link><description>Snippet ${i}</description></item>`).join("");
   assert.equal(parseBingRss(xml, 3).length, 3);
