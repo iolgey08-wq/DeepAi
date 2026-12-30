@@ -94,12 +94,7 @@ export async function prepareImagePrompt(
   const source = prompt.trim();
   if (!/[\\u0400-\\u04FF]/u.test(source)) return { prompt: source, translated: false };
 
-  let translated: string;
-  try {
-    translated = (await translate(source)).trim();
-  } catch {
-    throw new ImageProviderError("Не удалось перевести описание на английский. Попробуйте ещё раз.", 502);
-  }
+  const translated = (await translate(source)).trim();
   if (!translated || translated.length > 4_000 || /[\\u0400-\\u04FF]/u.test(translated)) {
     throw new ImageProviderError("Не удалось корректно перевести описание. Попробуйте переформулировать запрос.", 502);
   }
