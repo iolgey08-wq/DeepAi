@@ -1076,7 +1076,9 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     try { webContext = formatWebSearchContext(await searchWeb(query)); }
     catch (error) { logRequestError("web-search", error, res.locals.requestId, "warn"); webContext = formatWebSearchContext([]); }
   }
-  const systemInstructions = getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (webContext ? "\n\n" + webContext : "");
+  const thinkingSummaryInstruction = parsed.data.thinkingMode ? "For this answer, begin with exactly one <deepai_summary>...</deepai_summary> block containing a concise user-facing summary of the approach (1–3 short sentences or bullets). Describe only the high-level method or checks; do not reveal private chain-of-thought, hidden deliberations, or token-by-token reasoning. After the closing tag, provide the full final answer." : "";
+  const providerContext = [webContext, thinkingSummaryInstruction].filter(Boolean).join("\n\n");
+  const systemInstructions = getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (providerContext ? "\n\n" + providerContext : "");
   const fittedContext = fitConversationToInputBudget(preparedMessages, providerInputTokenLimit, systemInstructions);
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
   const requestMessages = fittedContext.messages;
@@ -1094,7 +1096,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     if (!res.writableEnded) abortController.abort();
   });
   try {
-    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal, selectedModel, webContext, parsed.data.thinkingMode);
+    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal, selectedModel, providerContext, parsed.data.thinkingMode);
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens);
     res.json({ reply: result.text, model: selectedModel, incomplete: result.incomplete, incompleteReason: result.incompleteReason, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
@@ -1132,7 +1134,9 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     try { webContext = formatWebSearchContext(await searchWeb(query)); }
     catch (error) { logRequestError("web-search", error, res.locals.requestId, "warn"); webContext = formatWebSearchContext([]); }
   }
-  const systemInstructions = getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (webContext ? "\n\n" + webContext : "");
+  const thinkingSummaryInstruction = parsed.data.thinkingMode ? "For this answer, begin with exactly one <deepai_summary>...</deepai_summary> block containing a concise user-facing summary of the approach (1–3 short sentences or bullets). Describe only the high-level method or checks; do not reveal private chain-of-thought, hidden deliberations, or token-by-token reasoning. After the closing tag, provide the full final answer." : "";
+  const providerContext = [webContext, thinkingSummaryInstruction].filter(Boolean).join("\n\n");
+  const systemInstructions = getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (providerContext ? "\n\n" + providerContext : "");
   const fitted = fitConversationToInputBudget(preparedStreamMessages, providerInputTokenLimit, systemInstructions);
   if (!fitted) return res.status(413).json({ error: "Последнее сообщение превышает лимит контекста." });
   const estimated = fitted.estimatedTokens;
@@ -1159,7 +1163,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   const selectedReasoningEffort = groq && model === "qwen/qwen3.8-27b" ? (parsed.data.thinkingMode ? "high (user enabled)" : selectReasoningEffort(fitted.messages)) : "not_applicable";
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.started", requestId: res.locals.requestId, model, reasoningEffort: selectedReasoningEffort, messageCount: fitted.messages.length, estimatedInputTokens: estimated }));
   try {
-    const stream = await ai.chat.completions.create({ model, messages: toProviderMessages(fitted.messages, webContext), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true }, ...getGroqReasoningOptions(fitted.messages, parsed.data.thinkingMode) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming, { signal: controller.signal, maxRetries: 0 });
+    const stream = await ai.chat.completions.create({ model, messages: toProviderMessages(fitted.messages, providerContext), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true }, ...getGroqReasoningOptions(fitted.messages, parsed.data.thinkingMode) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming, { signal: controller.signal, maxRetries: 0 });
     let inputTokens: number | undefined, outputTokens: number | undefined;
     for await (const chunk of stream) {
       if (res.destroyed) break;
