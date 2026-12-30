@@ -27,7 +27,22 @@ test("performs a bounded search request and formats source links", async () => {
   assert.match(formatWebSearchContext(results), /\[Current News\]\(https:\/\/news.example\/\)/);
 });
 
-test("returns no results for an empty query", async () => {
+
+test("preserves valid RSS publication dates and exposes them to the model", () => {
+  const results = parseBingRss(
+    `<rss><item><title>GPU launch report</title><link>https://example.com/gpu</link><description>New card announcement</description><pubDate>Tue, 29 Dec 2026 10:30:00 GMT</pubDate></item></rss>`
+  );
+  assert.equal(results[0].publishedAt, "2026-12-29T10:30:00.000Z");
+  assert.match(formatWebSearchContext(results), /Дата публикации: 2026-12-29T10:30:00.000Z/);
+});
+
+test("ignores invalid RSS publication dates", () => {
+  const results = parseBingRss(
+    `<rss><item><title>GPU report</title><link>https://example.com/gpu</link><description>Report</description><pubDate>not a date</pubDate></item></rss>`
+  );
+  assert.equal(results[0].publishedAt, undefined);
+});
+\ntest("returns no results for an empty query", async () => {
   assert.deepEqual(await searchWeb("   ", async () => { throw new Error("must not fetch"); }), []);
 });
 
