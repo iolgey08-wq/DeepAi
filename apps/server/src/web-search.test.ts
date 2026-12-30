@@ -142,6 +142,6 @@ test("keeps numeric follow-up years attached to the previous topic", () => {
       { role: "user", content: "Новости о выходе новых видеокарт NVIDIA" },
       { role: "user", content: "А в 2027 году?" }
     ]),
-    "А в 2027 году?"
+    "Новости о выходе новых видеокарт NVIDIA — А в 2027 году?"
   );
 });
