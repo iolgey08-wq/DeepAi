@@ -23,6 +23,7 @@ import { generateCloudflareImage, ImageProviderError, prepareImagePrompt } from 
 import { extractDocumentAttachments } from "./document-extraction.js";
 import { preferenceSchema } from "./preferences-validation.js";
 import { createWebOwnerKey } from "./web-owner-key.js";
+import { formatWebSearchContext, searchWeb } from "./web-search.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -1011,14 +1012,14 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
     streaming: true,
     context: { maxEstimatedInputTokens: limits.inputTokens, automaticallyDropsOldestMessages: true },
     attachments: {
-      maxTotalDecodedBytesPerRequest: 32 * 1024 * 1024,
+      maxTotalDecodedBytesPerRequest: 100 * 1024 * 1024,
       images: { enabled: false, mimeTypes: [], maxPerMessage: 0, maxBytesEach: 0 },
       files: { enabled: true, mimeTypes: ["application/pdf", "text/plain", "application/rtf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.oasis.opendocument.text", "application/vnd.oasis.opendocument.spreadsheet", "application/vnd.oasis.opendocument.presentation", "text/csv", "text/markdown", "application/json", "application/xml", "text/html", "application/zip"], extensions: ["pdf", "txt", "rtf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "csv", "tsv", "md", "json", "xml", "html", "htm", "yaml", "yml", "zip", "py", "js", "jsx", "ts", "tsx", "css", "sql", "java", "c", "h", "cpp", "hpp", "go", "rs", "sh", "toml", "ini", "log", "env", "properties", "bat", "ps1", "php", "rb", "swift", "kt", "cs", "r", "tex", "vue", "svelte", "ipynb"], maxPerMessage: 4, maxBytesEach: 4 * 1024 * 1024 },
       audio: { enabled: false, mimeTypes: [], maxPerMessage: 0, maxBytesEach: 0 },
       video: { enabled: false, mimeTypes: [], maxPerRequest: 0, maxBytesEach: 0 }
     },
     tools: {
-      webSearch: false,
+      webSearch: true,
       codeInterpreter: false,
       videoUnderstanding: false
     },
@@ -1037,9 +1038,9 @@ function getGroqReasoningOptions(messages: AssistantRequestMessage[]) {
   };
 }
 
-function toProviderMessages(messages: AssistantRequestMessage[]) {
+function toProviderMessages(messages: AssistantRequestMessage[], systemContext = "") {
   const result: Array<{ role: "system" | "user" | "assistant"; content: any }> = [
-    { role: "system", content: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) }
+    { role: "system", content: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (systemContext ? "\\n\\n" + systemContext : "") }
   ];
   for (const message of messages) {
     if (message.files?.length || message.audio || message.video) throw new Error("PROVIDER_ATTACHMENT_UNSUPPORTED");
@@ -1048,9 +1049,9 @@ function toProviderMessages(messages: AssistantRequestMessage[]) {
   }
   return result;
 }
-async function generateReply(messages: AssistantRequestMessage[], maxOutputTokens = limits.outputTokens, signal?: AbortSignal, selectedModel = model) {
+async function generateReply(messages: AssistantRequestMessage[], maxOutputTokens = limits.outputTokens, signal?: AbortSignal, selectedModel = model, systemContext = "") {
   if (!ai) throw new Error("No AI provider API key is configured on the server");
-  const completion = await ai.chat.completions.create({ model: selectedModel, messages: toProviderMessages(messages), max_tokens: maxOutputTokens, ...getGroqReasoningOptions(messages) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming, { signal });
+  const completion = await ai.chat.completions.create({ model: selectedModel, messages: toProviderMessages(messages, systemContext), max_tokens: maxOutputTokens, ...getGroqReasoningOptions(messages) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming, { signal });
   const content = completion.choices[0]?.message?.content;
   const text = typeof content === "string" ? content.trim() : "";
   return { text: text || "Модель не вернула текстовый ответ. Попробуйте ещё раз.", usage: completion.usage ? { input_tokens: completion.usage.prompt_tokens, output_tokens: completion.usage.completion_tokens } : undefined, incomplete: completion.choices[0]?.finish_reason === "length", incompleteReason: completion.choices[0]?.finish_reason === "length" ? "max_output_tokens" : undefined };
@@ -1063,13 +1064,13 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   }
   const selectedModel = model;
   if (sendProviderCooldown(res)) return;
-  if (parsed.data.webSearch || parsed.data.codeInterpreter) return res.status(501).json({ error: "Инструменты временно отключены в Qwen-only версии." });
+  if (parsed.data.codeInterpreter) return res.status(501).json({ error: "Выполнение кода пока не подключено." });
   if (parsed.data.messages.some((m) => m.images?.length || m.audio || m.video)) return res.status(501).json({ error: "Изображения, аудио и видео пока не поддерживаются этой конфигурацией Qwen." });
   let preparedMessages: ChatMessage[];
   try { preparedMessages = await extractDocumentAttachments(parsed.data.messages); }
   catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Не удалось прочитать документ." }); }
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
-  const fittedContext = fitConversationToInputBudget(preparedMessages, providerInputTokenLimit, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  let webContext = "";\n  if (parsed.data.webSearch) {\n    const query = [...preparedMessages].reverse().find((message) => message.role === "user")?.content ?? "";\n    try { webContext = formatWebSearchContext(await searchWeb(query)); }\n    catch (error) { logRequestError("web-search", error, res.locals.requestId, "warn"); webContext = formatWebSearchContext([]); }\n  }\n  const systemInstructions = getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (webContext ? "\\n\\n" + webContext : "");\n  const fittedContext = fitConversationToInputBudget(preparedMessages, providerInputTokenLimit, systemInstructions);
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
   const requestMessages = fittedContext.messages;
   const usage = getUsage(req);
@@ -1086,7 +1087,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     if (!res.writableEnded) abortController.abort();
   });
   try {
-    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal, selectedModel);
+    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal, selectedModel, webContext);
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens);
     res.json({ reply: result.text, model: selectedModel, incomplete: result.incomplete, incompleteReason: result.incompleteReason, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
@@ -1113,12 +1114,12 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   }
   if (!ai) return res.status(503).json({ error: "No AI provider API key is configured on the server" });
   if (sendProviderCooldown(res)) return;
-  if (parsed.data.webSearch || parsed.data.codeInterpreter || parsed.data.messages.some((m) => m.images?.length || m.audio || m.video)) return res.status(501).json({ error: "Сейчас доступны текстовые документы, таблицы, презентации, код и ZIP-архивы; изображения, аудио, видео и инструменты пока отключены." });
+  if (parsed.data.codeInterpreter || parsed.data.messages.some((m) => m.images?.length || m.audio || m.video)) return res.status(501).json({ error: "Выполнение кода, изображения, аудио и видео пока не поддерживаются." });
   let preparedStreamMessages: ChatMessage[];
   try { preparedStreamMessages = await extractDocumentAttachments(parsed.data.messages); }
   catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Не удалось прочитать документ." }); }
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.prepared", requestId: res.locals.requestId, elapsedMs: Date.now() - requestStartedAt, messageCount: preparedStreamMessages.length, attachmentCount: parsed.data.messages.reduce((total, message) => total + (message.files?.length ?? 0), 0) }));
-  const fitted = fitConversationToInputBudget(preparedStreamMessages, providerInputTokenLimit, getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT));
+  let webContext = "";\n  if (parsed.data.webSearch) {\n    const query = [...preparedStreamMessages].reverse().find((message) => message.role === "user")?.content ?? "";\n    try { webContext = formatWebSearchContext(await searchWeb(query)); }\n    catch (error) { logRequestError("web-search", error, res.locals.requestId, "warn"); webContext = formatWebSearchContext([]); }\n  }\n  const systemInstructions = getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (webContext ? "\\n\\n" + webContext : "");\n  const fitted = fitConversationToInputBudget(preparedStreamMessages, providerInputTokenLimit, systemInstructions);
   if (!fitted) return res.status(413).json({ error: "Последнее сообщение превышает лимит контекста." });
   const estimated = fitted.estimatedTokens;
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.context_ready", requestId: res.locals.requestId, elapsedMs: Date.now() - requestStartedAt, messageCount: fitted.messages.length, estimatedInputTokens: estimated, droppedMessages: fitted.droppedMessages }));
@@ -1144,7 +1145,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   const selectedReasoningEffort = groq && model === "qwen/qwen3.8-27b" ? selectReasoningEffort(fitted.messages) : "not_applicable";
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.started", requestId: res.locals.requestId, model, reasoningEffort: selectedReasoningEffort, messageCount: fitted.messages.length, estimatedInputTokens: estimated }));
   try {
-    const stream = await ai.chat.completions.create({ model, messages: toProviderMessages(fitted.messages), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true }, ...getGroqReasoningOptions(fitted.messages) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming, { signal: controller.signal, maxRetries: 0 });
+    const stream = await ai.chat.completions.create({ model, messages: toProviderMessages(fitted.messages, webContext), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true }, ...getGroqReasoningOptions(fitted.messages) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming, { signal: controller.signal, maxRetries: 0 });
     let inputTokens: number | undefined, outputTokens: number | undefined;
     for await (const chunk of stream) {
       if (res.destroyed) break;
