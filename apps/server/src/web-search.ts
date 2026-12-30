@@ -1,4 +1,4 @@
-export type WebSearchResult = { title: string; url: string; snippet: string };
+export type WebSearchResult = { title: string; url: string; snippet: string; publishedAt?: string };
 
 function decodeXml(value: string) {
   return value
@@ -68,7 +68,7 @@ export function parseBingRss(xml: string, maxResults = 5): WebSearchResult[] {
     try {
       const parsed = new URL(rawUrl);
       if (!title || !snippet || !["http:", "https:"].includes(parsed.protocol)) continue;
-      results.push({ title, url: parsed.toString(), snippet });
+      results.push({ title, url: parsed.toString(), snippet, ...(publishedAt ? { publishedAt } : {}) });
     } catch { /* Ignore malformed search results. */ }
     if (results.length >= maxResults) break;
   }
