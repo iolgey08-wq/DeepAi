@@ -1014,7 +1014,7 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
     attachments: {
       maxTotalDecodedBytesPerRequest: 100 * 1024 * 1024,
       images: { enabled: false, mimeTypes: [], maxPerMessage: 0, maxBytesEach: 0 },
-      files: { enabled: true, mimeTypes: ["application/pdf", "text/plain", "application/rtf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.oasis.opendocument.text", "application/vnd.oasis.opendocument.spreadsheet", "application/vnd.oasis.opendocument.presentation", "text/csv", "text/markdown", "application/json", "application/xml", "text/html", "application/zip"], extensions: ["pdf", "txt", "rtf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "csv", "tsv", "md", "json", "xml", "html", "htm", "yaml", "yml", "zip", "py", "js", "jsx", "ts", "tsx", "css", "sql", "java", "c", "h", "cpp", "hpp", "go", "rs", "sh", "toml", "ini", "log", "env", "properties", "bat", "ps1", "php", "rb", "swift", "kt", "cs", "r", "tex", "vue", "svelte", "ipynb"], maxPerMessage: 4, maxBytesEach: 4 * 1024 * 1024 },
+      files: { enabled: true, mimeTypes: ["application/pdf", "text/plain", "application/rtf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.oasis.opendocument.text", "application/vnd.oasis.opendocument.spreadsheet", "application/vnd.oasis.opendocument.presentation", "text/csv", "text/markdown", "application/json", "application/xml", "text/html", "application/zip"], extensions: ["pdf", "txt", "rtf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "csv", "tsv", "md", "json", "xml", "html", "htm", "yaml", "yml", "zip", "py", "js", "jsx", "ts", "tsx", "css", "sql", "java", "c", "h", "cpp", "hpp", "go", "rs", "sh", "toml", "ini", "log", "env", "properties", "bat", "ps1", "php", "rb", "swift", "kt", "cs", "r", "tex", "vue", "svelte", "ipynb", "apk", "exe"], maxPerMessage: 4, maxBytesEach: 100 * 1024 * 1024 },
       audio: { enabled: false, mimeTypes: [], maxPerMessage: 0, maxBytesEach: 0 },
       video: { enabled: false, mimeTypes: [], maxPerRequest: 0, maxBytesEach: 0 }
     },
@@ -1040,7 +1040,7 @@ function getGroqReasoningOptions(messages: AssistantRequestMessage[]) {
 
 function toProviderMessages(messages: AssistantRequestMessage[], systemContext = "") {
   const result: Array<{ role: "system" | "user" | "assistant"; content: any }> = [
-    { role: "system", content: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (systemContext ? "\\n\\n" + systemContext : "") }
+    { role: "system", content: getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (systemContext ? "\n\n" + systemContext : "") }
   ];
   for (const message of messages) {
     if (message.files?.length || message.audio || message.video) throw new Error("PROVIDER_ATTACHMENT_UNSUPPORTED");
