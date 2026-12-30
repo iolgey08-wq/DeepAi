@@ -18,7 +18,7 @@ export const messageSchema = z.object({
   content: z.string().max(20000),
   images: z.array(z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^image\/(?:png|jpeg|webp)$/, 4 * 1024 * 1024))).max(4).optional(),
   files: z.array(z.object({
-    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt|rtf|doc|xls|ppt|docx|xlsx|pptx|odt|ods|odp|png|jpg|jpeg|webp|csv|tsv|md|json|xml|html?|ya?ml|zip|py|js|jsx|ts|tsx|css|sql|java|c|h|cpp|hpp|go|rs|sh|toml|ini|log|env|properties|bat|ps1|php|rb|swift|kt|cs|r|tex|vue|svelte|ipynb)$/iu),
+    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt|rtf|doc|xls|ppt|docx|docm|dotx|dotm|xlsx|xlsm|xltx|xltm|pptx|pptm|potx|potm|ppsx|ppsm|odt|ods|odp|png|jpg|jpeg|webp|csv|tsv|md|json|xml|html?|ya?ml|zip|py|js|jsx|ts|tsx|css|sql|java|c|h|cpp|hpp|go|rs|sh|toml|ini|log|env|properties|bat|ps1|php|rb|swift|kt|cs|r|tex|vue|svelte|ipynb)$/iu),
     data: z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^(?:application\/[a-z0-9.+-]+|text\/[a-z0-9.+-]+|image\/(?:png|jpeg|webp))$/, 4 * 1024 * 1024))
   }).superRefine((file, context) => {
     const extension = file.filename.split(".").pop()?.toLowerCase() ?? "";
@@ -28,8 +28,19 @@ export const messageSchema = z.object({
       xls: "application/vnd.ms-excel",
       ppt: "application/vnd.ms-powerpoint",
       docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      docm: "application/vnd.ms-word.document.macroEnabled.12",
+      dotx: "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+      dotm: "application/vnd.ms-word.template.macroEnabled.12",
       xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      xlsm: "application/vnd.ms-excel.sheet.macroEnabled.12",
+      xltx: "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
+      xltm: "application/vnd.ms-excel.template.macroEnabled.12",
       pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      pptm: "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+      potx: "application/vnd.openxmlformats-officedocument.presentationml.template",
+      potm: "application/vnd.ms-powerpoint.template.macroEnabled.12",
+      ppsx: "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+      ppsm: "application/vnd.ms-powerpoint.slideshow.macroEnabled.12",
       odt: "application/vnd.oasis.opendocument.text",
       ods: "application/vnd.oasis.opendocument.spreadsheet",
       odp: "application/vnd.oasis.opendocument.presentation"
