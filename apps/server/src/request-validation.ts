@@ -54,7 +54,7 @@ export const messageSchema = z.object({
   }).optional()
 }).superRefine((message, context) => {
   if (message.images?.length || message.audio || message.video) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: "This DeepAi version supports PDF and TXT attachments only" });
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "This DeepAi configuration supports text and office documents; image, audio and video understanding are not enabled" });
   }
   if (message.role === "assistant" && message.files?.length) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "Attachments are only supported on user messages" });
