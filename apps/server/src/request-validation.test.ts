@@ -87,6 +87,9 @@ test("accepts an optional bounded model identifier and boolean capability flags"
   assert.equal(chatSchema.safeParse({ model: "", messages }).success, false);
   assert.equal(chatSchema.safeParse({ model: "x".repeat(161), messages }).success, false);
   assert.equal(chatSchema.safeParse({ messages, webSearch: true, codeInterpreter: false }).success, true);
+  assert.equal(chatSchema.safeParse({ messages, thinkingMode: true }).success, true);
+  assert.equal(chatSchema.safeParse({ messages, thinkingMode: false }).success, true);
+  assert.equal(chatSchema.safeParse({ messages, thinkingMode: "yes" }).success, false);
   assert.equal(chatSchema.safeParse({ messages, webSearch: "yes" }).success, false);
 });
 
