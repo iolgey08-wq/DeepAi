@@ -60,7 +60,7 @@ function relevantResults(query: string, results: WebSearchResult[]) {
       const haystack = `${result.title} ${result.snippet}`.toLowerCase();
       const wantsPrice = /цена|стоимость|сколько\s+стоит|\b(?:price|pricing|cost)\b/iu.test(query);
       const wantsReleaseDate = /\b(?:release\s+date|launch\s+date)\b|дата\s+(?:выхода|релиза)/iu.test(query);
-      const hasPriceSignal = /\b(?:price|pricing|cost|priced|retail|msrp)\b|цен[аы]|стоимост|ценник|(?:[$€£]\s?\d)|(?:\d[\d\s.,]*\s?(?:€|£|\$|EUR|USD|GBP)\b?)/iu.test(haystack);
+      const hasPriceSignal = /\b(?:price|pricing|cost|priced|retail|msrp)\b|цен[аы]|стоимост|ценник|(?:[$€£]\s?\d)|(?:\d[\d\s.,]*\s?(?:€|£|\$|EUR|USD|GBP))/iu.test(haystack);
       const hasReleaseSignal = /\b(?:release|launch|date|schedule|window|when)\b|дат[ауы]|релиз|выход/iu.test(haystack);
       if ((wantsPrice && !hasPriceSignal) || (wantsReleaseDate && !hasReleaseSignal)) return { result, score: 0, matchedGroups: 0 };
       const matchedGroups = groups.filter((terms) => terms.some((term) => haystack.includes(term))).length;
