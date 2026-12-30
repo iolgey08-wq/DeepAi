@@ -132,7 +132,7 @@ export function parseBingRss(xml: string, maxResults = 5): WebSearchResult[] {
 export async function searchWeb(query: string, fetcher: typeof fetch = fetch): Promise<WebSearchResult[]> {
   const normalized = query.replace(/\s+/g, " ").trim().slice(0, 500);
   if (!normalized) return [];
-  const isNewsQuery = /\\bnews\\b|новост/iu.test(normalized);
+  const isNewsQuery = /\bnews\b|новост/iu.test(normalized);
   const url = new URL(isNewsQuery ? "https://www.bing.com/news/search" : "https://www.bing.com/search");
   url.searchParams.set("format", "rss");
   url.searchParams.set("q", normalized);
