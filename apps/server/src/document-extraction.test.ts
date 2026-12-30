@@ -280,7 +280,7 @@ test("keeps DOCX sections on real line breaks instead of literal escape text", a
   assert.match(result[0].content, /Первый абзац\nВторой абзац/);
   assert.match(result[0].content, /Основной текст:\n/);
   assert.match(result[0].content, /Сноски:\n/);
-  assert.doesNotMatch(result[0].content, /\\\\n/);
+  assert.doesNotMatch(result[0].content, /\\n/);
 });
 
 test("resolves normalized relative XLSX worksheet relationship targets", async () => {
