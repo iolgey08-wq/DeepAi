@@ -37,7 +37,12 @@ const SEARCH_SYNONYMS: Record<string, string[]> = {
   "смартфоны": ["smartphone", "phone"],
   "релиз": ["release", "launch"],
   "выход": ["release", "launch"],
-  "цена": ["price", "pricing"]
+  "цена": ["price", "pricing", "cost", "costs"],
+  "стоимость": ["price", "pricing", "cost", "costs"],
+  "price": ["pricing", "cost", "costs"],
+  "цены": ["price", "pricing", "cost", "costs"],
+  "дата": ["date", "when"],
+  "выхода": ["release", "launch", "launch date"]
 };
 
 function relevantResults(query: string, results: WebSearchResult[]) {
