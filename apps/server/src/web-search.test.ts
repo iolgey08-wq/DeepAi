@@ -42,7 +42,7 @@ test("ignores invalid RSS publication dates", () => {
   );
   assert.equal(results[0].publishedAt, undefined);
 });
-\ntest("returns no results for an empty query", async () => {
+test("returns no results for an empty query", async () => {
   assert.deepEqual(await searchWeb("   ", async () => { throw new Error("must not fetch"); }), []);
 });
 
