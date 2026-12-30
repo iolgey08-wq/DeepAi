@@ -161,5 +161,5 @@ export function buildContextualSearchQuery(messages: Array<{ role: string; conte
 export function shouldUseWebSearch(query: string, explicitlyEnabled = false) {
   if (explicitlyEnabled) return true;
   const normalized = query.toLowerCase();
-  return /\b(?:latest|today|currently|right now|this week|breaking|recent news|newest)\b|последн(?:ие|их|яя|ее|ий)|сегодня|сейчас|на этой неделе|актуальн(?:ые|ых|ая|ое)|свеж(?:ие|их)|новост(?:и|ей|ях)|что нового|выш(?:ла|ел|ли)|анонс(?:ы|ирован|ировали)?|релиз(?:ы|е|а)?/iu.test(normalized);
+  return /\b(?:latest|today|currently|right now|this week|breaking|recent news|newest|how much|when (?:will|does) .*\b(?:release|launch))\b|последн(?:ие|их|яя|ее|ий)|сегодня|сейчас|на этой неделе|актуальн(?:ые|ых|ая|ое)|свеж(?:ие|их)|новост(?:и|ей|ях)|что нового|выш(?:ла|ел|ли)|анонс(?:ы|ирован|ировали)?|релиз(?:ы|е|а)?|сколько\s+стоит|стоимость|цен[аы]\s+на|когда\s+(?:выйдет|выйдут|выпустят|появится|появятся)|дата\s+(?:выхода|релиза)/iu.test(normalized);
 }
