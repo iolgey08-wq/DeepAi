@@ -230,7 +230,8 @@ test("extracts DOCX footnotes and PowerPoint speaker notes", async () => {
   ]);
   const pptx = storedZip([
     { name: "ppt/slides/slide1.xml", content: '<p:sld><a:p><a:r><a:t>Заголовок слайда</a:t></a:r></a:p></p:sld>' },
-    { name: "ppt/notesSlides/notesSlide1.xml", content: '<p:notes><a:p><a:r><a:t>Комментарий докладчика</a:t></a:r></a:p></p:notes>' }
+    { name: "ppt/slides/_rels/slide1.xml.rels", content: '<Relationships><Relationship Id="rId8" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide3.xml"/></Relationships>' },
+    { name: "ppt/notesSlides/notesSlide3.xml", content: '<p:notes><a:p><a:r><a:t>Комментарий докладчика</a:t></a:r></a:p></p:notes>' }
   ]);
   const result = await extractDocumentAttachments([{
     role: "user",
