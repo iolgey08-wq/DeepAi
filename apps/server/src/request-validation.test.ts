@@ -29,6 +29,22 @@ test("accepts text-only and common document, spreadsheet, data and code attachme
   for (const [filename, mime] of office) {
     assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename, data: `data:${mime};base64,AAAA` }] }).success, true, filename);
   }
+  const modernOffice = [
+    ["report.docm", "application/vnd.ms-word.document.macroEnabled.12"],
+    ["template.dotx", "application/vnd.openxmlformats-officedocument.wordprocessingml.template"],
+    ["template.dotm", "application/vnd.ms-word.template.macroEnabled.12"],
+    ["book.xlsm", "application/vnd.ms-excel.sheet.macroEnabled.12"],
+    ["template.xltx", "application/vnd.openxmlformats-officedocument.spreadsheetml.template"],
+    ["template.xltm", "application/vnd.ms-excel.template.macroEnabled.12"],
+    ["slides.pptm", "application/vnd.ms-powerpoint.presentation.macroEnabled.12"],
+    ["template.potx", "application/vnd.openxmlformats-officedocument.presentationml.template"],
+    ["template.potm", "application/vnd.ms-powerpoint.template.macroEnabled.12"],
+    ["show.ppsx", "application/vnd.openxmlformats-officedocument.presentationml.slideshow"],
+    ["show.ppsm", "application/vnd.ms-powerpoint.slideshow.macroEnabled.12"]
+  ];
+  for (const [filename, mime] of modernOffice) {
+    assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename, data: `data:${mime};base64,AAAA` }] }).success, true, filename);
+  }
 });
 
 test("rejects images, audio, and video because they are not supported by this Qwen-only build", () => {
