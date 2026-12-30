@@ -29,28 +29,18 @@ function xmlText(xml: string) {
   return decodeXml(xml
     .replace(/<!--[\\s\\S]*?-->/gu, " ")
     .replace(/<w:tab\\b[^>]*\\/?\\s*>/giu, "\\t")
-    .replace(/<w:br\\b[^>]*\\/?\\s*>/giu, "\
-")
-    .replace(/<\\/(?:w:p|a:p|text:p)\\s*>/giu, "\
-")
+    .replace(/<w:br\\b[^>]*\\/?\\s*>/giu, "\n")
+    .replace(/<\\/(?:w:p|a:p|text:p)\\s*>/giu, "\n")
     .replace(/<\\/w:tc\\s*>/giu, "\\t")
-    .replace(/<\\/w:tr\\s*>/giu, "\
-")
+    .replace(/<\\/w:tr\\s*>/giu, "\n")
     .replace(/<\\/table:table-cell\\s*>/giu, "\\t")
-    .replace(/<\\/table:table-row\\s*>/giu, "\
-")
-    .replace(/<\\/a:tr\\s*>/giu, "\
-")
+    .replace(/<\\/table:table-row\\s*>/giu, "\n")
+    .replace(/<\\/a:tr\\s*>/giu, "\n")
     .replace(/<\\/a:tc\\s*>/giu, "\\t")
     .replace(/<[^>]+>/gu, " ")
     .replace(/[ \\t]+/gu, " ")
-    .replace(/ *\
- */gu, "\
-")
-    .replace(/\
-{3,}/gu, "\
-\
-")
+    .replace(/ *\n */gu, "\n")
+    .replace(/\n{3,}/gu, "\n\n")
     .trim());
 }
 
@@ -58,16 +48,12 @@ function extractRtf(value: string) {
   return value
     .replace(/\\'[\da-f]{2}/giu, (match) => String.fromCharCode(Number.parseInt(match.slice(2), 16)))
     .replace(/\\u(-?\d+)\??/gu, (_match, code: string) => String.fromCharCode(Number(code) < 0 ? Number(code) + 65536 : Number(code)))
-    .replace(/\\(par|line)\b ?/giu, "
-")
+    .replace(/\\(par|line)\b ?/giu, "\n")
     .replace(/\\tab\b ?/giu, "\t")
     .replace(/\\[a-z]+-?\d* ?/giu, "")
     .replace(/[{}]/gu, "")
     .replace(/\\([\\{}])/gu, "$1")
-    .replace(/
-{3,}/gu, "
-
-")
+    .replace(/\n{3,}/gu, "\n\n")
     .trim();
 }
 
@@ -75,14 +61,10 @@ function extractHtml(value: string) {
   return decodeXml(value
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/giu, " ")
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/giu, " ")
-    .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/giu, "
-")
+    .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/giu, "\n")
     .replace(/<[^>]+>/gu, " "))
     .replace(/[ \t]+/gu, " ")
-    .replace(/
-{3,}/gu, "
-
-")
+    .replace(/\n{3,}/gu, "\n\n")
     .trim();
 }
 
@@ -103,9 +85,7 @@ async function extractPdf(dataUrl: string) {
       total += pageText.length;
       if (total > MAX_EXTRACTED_CHARS) throw new Error("В PDF слишком много текста для одного запроса.");
     }
-    const result = pages.join("
-
-");
+    const result = pages.join("\n\n");
     if (!result.trim()) throw new Error("В PDF не найден текст. Возможно, это скан без текстового слоя.");
     return result;
   } catch (error) {
@@ -149,8 +129,7 @@ function unzipTextEntries(dataUrl: string) {
     const localNameLength = bytes.readUInt16LE(localOffset + 26);
     const localExtraLength = bytes.readUInt16LE(localOffset + 28);
     const dataStart = localOffset + 30 + localNameLength + localExtraLength;
-    if (dataStart < localOffset || dataStart + compressedSize > bytes.length) throw new Error("Данные ZIP-файла повреждены.");
-    const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
+    if (dataStart < localOffset || dataStart + compressedSize > bytes.length) throw new Error("Данные ZIP-файла повреждены.");\n    const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
     let output: Buffer;
     if (method === 0) output = Buffer.from(compressed);
     else if (method === 8) output = inflateRawSync(compressed, { maxOutputLength: MAX_ARCHIVE_ENTRY_BYTES });
@@ -167,21 +146,13 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
   const entries = unzipTextEntries(dataUrl);
   const get = (name: string) => entries.get(name) ?? "";
   let result = "";
-  if (extension === "docx") {
-    const parts = ["word/document.xml", ...[...entries.keys()].filter((name) => /^word\\/(?:header|footer)\\d+\\.xml$/u.test(name)).sort()];
-    result = parts.map((name) => xmlText(get(name))).filter(Boolean).join("\
-\
-");
-  }
+  if (extension === "docx") {\n    const parts = ["word/document.xml", ...[...entries.keys()].filter((name) => /^word\\/(?:header|footer)\\d+\\.xml$/u.test(name)).sort()];\n    result = parts.map((name) => xmlText(get(name))).filter(Boolean).join("\n\n");\n  }
   else if (extension === "odt") result = xmlText(get("content.xml"));
   else if (extension === "pptx") {
     result = [...entries.entries()]
       .filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/u.test(name))
       .sort(([a], [b]) => Number(a.match(/slide(\d+)/u)?.[1]) - Number(b.match(/slide(\d+)/u)?.[1]))
-      .map(([, xml], index) => `Слайд ${index + 1}
-${xmlText(xml)}`).join("
-
-");
+      .map(([, xml], index) => `Слайд ${index + 1}\n${xmlText(xml)}`).join("\n\n");
   } else if (extension === "odp") {
     result = xmlText(get("content.xml"));
   } else if (extension === "xlsx" || extension === "ods") {
@@ -223,9 +194,7 @@ ${xmlText(xml)}`).join("
           }
           return cells.join(" | ");
         });
-        return `Лист ${index + 1}
-${rows.join("
-")}`;
+        return `Лист ${index + 1}\n${rows.join("\n")}`;
       }
       const rows = [...xml.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/giu)].map((row) =>
         [...row[2].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/giu)].map((cell) => {
@@ -240,12 +209,8 @@ ${rows.join("
         }).join(" | ")
       );
       const label = sheetNames.get(name) ?? `Лист ${index + 1}`;
-      return `${label}
-${rows.join("
-")}`;
-    }).join("
-
-");
+      return `${label}\n${rows.join("\n")}`;
+    }).join("\n\n");
   }
   if (!result.trim()) throw new Error(`В файле ${extension.toUpperCase()} не найден доступный текст.`);
   return result;
@@ -256,12 +221,9 @@ function extractZip(dataUrl: string) {
   const files = [...entries.entries()]
     .filter(([name]) => !name.startsWith("__MACOSX/"))
     .slice(0, 20)
-    .map(([name, value]) => `Файл: ${name}
-${value}`);
+    .map(([name, value]) => `Файл: ${name}\n${value}`);
   if (!files.length) throw new Error("В ZIP не найдено поддерживаемых текстовых файлов.");
-  return files.join("
-
-");
+  return files.join("\n\n");
 }
 
 function extractTextFile(extension: string, dataUrl: string) {
@@ -292,14 +254,11 @@ export async function extractDocumentAttachments(messages: ChatMessage[]): Promi
             ? extractZip(file.data)
             : extractTextFile(extension, file.data);
       if (!extracted.trim()) throw new Error(`В файле «${file.filename}» нет доступного текста.`);
-      return `[Содержимое файла: ${file.filename}]
-${extracted.slice(0, MAX_EXTRACTED_CHARS)}`;
+      return `[Содержимое файла: ${file.filename}]\n${extracted.slice(0, MAX_EXTRACTED_CHARS)}`;
     }));
     output.push({
       ...message,
-      content: [message.content, ...documents].filter(Boolean).join("
-
-"),
+      content: [message.content, ...documents].filter(Boolean).join("\n\n"),
       files: undefined
     });
   }
