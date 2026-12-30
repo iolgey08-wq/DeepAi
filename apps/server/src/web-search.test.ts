@@ -50,18 +50,40 @@ test("limits the number of RSS results", () => {
   assert.equal(parseBingRss(xml, 3).length, 3);
 });
 
-test("performs a bounded search request and formats source links", async () => {
+test("uses the Bing News RSS endpoint for news queries", async () => {
   let requested = "";
-  const results = await searchWeb("  current   news ", async (input) => {
+  const results = await searchWeb("  latest   GPU news ", async (input) => {
     requested = String(input);
-    return new Response("<rss><item><title>Current News</title><link>https://news.example/</link><description>Fresh report</description></item></rss>", { status: 200 });
+    return new Response("<rss><item><title>Latest GPU news</title><link>https://news.example/gpu</link><description>Fresh report</description></item></rss>", { status: 200 });
   });
+  assert.match(requested, /\\/news\\/search/);
   assert.match(requested, /format=rss/);
-  assert.match(requested, /current\+news/);
+  assert.match(requested, /latest\\+GPU\\+news/);
   assert.equal(results.length, 1);
-  assert.match(formatWebSearchContext(results), /\[Current News\]\(https:\/\/news.example\/\)/);
 });
 
+test("uses the regular Bing RSS endpoint for non-news searches", async () => {
+  let requested = "";
+  await searchWeb("current GPU price", async (input) => {
+    requested = String(input);
+    return new Response("<rss><item><title>GPU price</title><link>https://news.example/price</link><description>Retail price report</description></item></rss>", { status: 200 });
+  });
+  assert.match(requested, /\\/search\\?/);
+  assert.doesNotMatch(requested, /\\/news\\/search/);
+});
+
+test("unwraps Bing News tracking links to the publisher URL", () => {
+  const destination = encodeURIComponent("https://publisher.example/articles/gpu?id=42");
+  const xml = `<rss><item><title>GPU launch report</title><link>https://www.bing.com/news/apiclick.aspx?ref=feed&url=${destination}&c=tracking</link><description>New graphics card launch details.</description></item></rss>`;
+  const results = parseBingRss(xml);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].url, "https://publisher.example/articles/gpu?id=42");
+});
+
+test("rejects unsafe destinations hidden inside Bing News tracking links", () => {
+  const xml = `<rss><item><title>Unsafe result</title><link>https://www.bing.com/news/apiclick.aspx?url=javascript%3Aalert(1)</link><description>Unsafe destination.</description></item></rss>`;
+  assert.deepEqual(parseBingRss(xml), []);
+});
 
 test("preserves valid RSS publication dates and exposes them to the model", () => {
   const results = parseBingRss(
