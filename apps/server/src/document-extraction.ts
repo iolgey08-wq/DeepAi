@@ -421,8 +421,8 @@ function inspectApk(dataUrl: string) {
     cursor += 46 + nameLength + extraLength + commentLength;
   }
   if (!names.includes("AndroidManifest.xml")) throw new Error("Файл не похож на APK: AndroidManifest.xml не найден.");
-  const dex = names.filter((name) => /^classes(?:\\d+)?\\.dex$/u.test(name));
-  const native = names.filter((name) => /^lib\\/[^/]+\\/[^/]+\\.so$/u.test(name));
+  const dex = names.filter((name) => /^classes(?:\d+)?\.dex$/u.test(name));
+  const native = names.filter((name) => /^lib\/[^/]+\/[^/]+\.so$/u.test(name));
   const assets = names.filter((name) => name.startsWith("assets/"));
   return [
     "Тип: Android APK (установочный пакет)",
@@ -432,15 +432,15 @@ function inspectApk(dataUrl: string) {
     "DEX-файлы: " + (dex.length ? dex.join(", ") : "не найдены"),
     "Нативные библиотеки: " + native.length,
     "Ресурсы assets: " + assets.length,
-    "Список содержимого (первые 80):\\n" + names.slice(0, 80).join("\\n")
-  ].join("\\n");
+    "Список содержимого (первые 80):\n" + names.slice(0, 80).join("\n")
+  ].join("\n");
 }
 
 function inspectExe(dataUrl: string) {
   const bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
   if (bytes.length < 64 || bytes.toString("ascii", 0, 2) !== "MZ") throw new Error("Файл не является корректным Windows EXE (нет сигнатуры MZ).");
   const peOffset = bytes.readUInt32LE(0x3c);
-  if (peOffset + 24 > bytes.length || bytes.toString("ascii", peOffset, peOffset + 4) !== "PE\\0\\0") throw new Error("Файл EXE повреждён: PE-заголовок не найден.");
+  if (peOffset + 24 > bytes.length || bytes.toString("ascii", peOffset, peOffset + 4) !== "PE\0\0") throw new Error("Файл EXE повреждён: PE-заголовок не найден.");
   const machine = bytes.readUInt16LE(peOffset + 4);
   const sectionCount = bytes.readUInt16LE(peOffset + 6);
   const optionalSize = bytes.readUInt16LE(peOffset + 20);
@@ -452,11 +452,11 @@ function inspectExe(dataUrl: string) {
   const sections: string[] = [];
   let sectionOffset = optional + optionalSize;
   for (let i = 0; i < Math.min(sectionCount, 96) && sectionOffset + 40 <= bytes.length; i += 1, sectionOffset += 40) {
-    sections.push(bytes.subarray(sectionOffset, sectionOffset + 8).toString("ascii").replace(/\\0.*$/u, ""));
+    sections.push(bytes.subarray(sectionOffset, sectionOffset + 8).toString("ascii").replace(/\0.*$/u, ""));
   }
-  const ascii = bytes.toString("latin1").match(/[\\x20-\\x7e]{6,}/gu) ?? [];
-  const unicode = bytes.toString("utf16le").match(/(?:[\\x20-\\x7e]\\0){6,}/gu) ?? [];
-  const strings = [...new Set([...ascii, ...unicode.map((value) => value.replace(/\\0/g, ""))])].slice(0, 100);
+  const ascii = bytes.toString("latin1").match(/[\x20-\x7e]{6,}/gu) ?? [];
+  const unicode = bytes.toString("utf16le").match(/(?:[\x20-\x7e]\0){6,}/gu) ?? [];
+  const strings = [...new Set([...ascii, ...unicode.map((value) => value.replace(/\0/g, ""))])].slice(0, 100);
   return [
     "Тип: Windows PE executable (EXE)",
     "Размер: " + bytes.length.toLocaleString("ru-RU") + " байт",
@@ -464,9 +464,9 @@ function inspectExe(dataUrl: string) {
     "Формат заголовка: " + (magic === 0x10b ? "PE32" : magic === 0x20b ? "PE32+" : "неизвестен"),
     "Подсистема: " + (subsystems[subsystem] ?? (subsystem ? "код " + subsystem : "не указана")),
     "Секции: " + (sections.join(", ") || "не прочитаны"),
-    "Извлечённые печатные строки (неполный список):\\n" + (strings.join("\\n") || "не найдены"),
+    "Извлечённые печатные строки (неполный список):\n" + (strings.join("\n") || "не найдены"),
     "Безопасность: файл не запускался; это только чтение заголовка и строк."
-  ].join("\\n");
+  ].join("\n");
 }
 \nexport async function extractDocumentAttachments(messages: ChatMessage[]): Promise<ChatMessage[]> {
   const output: ChatMessage[] = [];
@@ -491,9 +491,13 @@ function inspectExe(dataUrl: string) {
                   ? extractOfficeArchive("pptx", file.data)
                   : ["odt", "ods", "odp"].includes(extension)
                     ? extractOfficeArchive(extension, file.data)
-              : extension === "zip"
-                ? extractZip(file.data)
-                : extractTextFile(extension, file.data);
+              : extension === "apk"
+                ? inspectApk(file.data)
+                : extension === "exe"
+                  ? inspectExe(file.data)
+                  : extension === "zip"
+                    ? extractZip(file.data)
+                    : extractTextFile(extension, file.data);
       if (!extracted.trim()) throw new Error(`В файле «${file.filename}» нет доступного текста.`);
       return `[Содержимое файла: ${file.filename}]\n${extracted.slice(0, MAX_EXTRACTED_CHARS)}`;
     }));
