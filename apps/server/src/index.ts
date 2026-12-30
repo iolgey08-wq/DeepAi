@@ -1030,10 +1030,10 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
 
 type AssistantRequestMessage = ChatMessage;
 
-function getGroqReasoningOptions(messages: AssistantRequestMessage[]) {
+function getGroqReasoningOptions(messages: AssistantRequestMessage[], thinkingMode = false) {
   if (!groq || model !== "qwen/qwen3.8-27b") return {};
   return {
-    reasoning_effort: selectReasoningEffort(messages),
+    reasoning_effort: thinkingMode ? "high" : selectReasoningEffort(messages),
     reasoning_format: "hidden"
   };
 }
@@ -1049,9 +1049,9 @@ function toProviderMessages(messages: AssistantRequestMessage[], systemContext =
   }
   return result;
 }
-async function generateReply(messages: AssistantRequestMessage[], maxOutputTokens = limits.outputTokens, signal?: AbortSignal, selectedModel = model, systemContext = "") {
+async function generateReply(messages: AssistantRequestMessage[], maxOutputTokens = limits.outputTokens, signal?: AbortSignal, selectedModel = model, systemContext = "", thinkingMode = false) {
   if (!ai) throw new Error("No AI provider API key is configured on the server");
-  const completion = await ai.chat.completions.create({ model: selectedModel, messages: toProviderMessages(messages, systemContext), max_tokens: maxOutputTokens, ...getGroqReasoningOptions(messages) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming, { signal });
+  const completion = await ai.chat.completions.create({ model: selectedModel, messages: toProviderMessages(messages, systemContext), max_tokens: maxOutputTokens, ...getGroqReasoningOptions(messages, thinkingMode) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming, { signal });
   const content = completion.choices[0]?.message?.content;
   const text = typeof content === "string" ? content.trim() : "";
   return { text: text || "Модель не вернула текстовый ответ. Попробуйте ещё раз.", usage: completion.usage ? { input_tokens: completion.usage.prompt_tokens, output_tokens: completion.usage.completion_tokens } : undefined, incomplete: completion.choices[0]?.finish_reason === "length", incompleteReason: completion.choices[0]?.finish_reason === "length" ? "max_output_tokens" : undefined };
@@ -1094,7 +1094,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     if (!res.writableEnded) abortController.abort();
   });
   try {
-    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal, selectedModel, webContext);
+    const result = await generateReply(requestMessages, reservation.outputTokens, abortController.signal, selectedModel, webContext, parsed.data.thinkingMode);
     trackModelUsage(req, result.usage?.input_tokens, result.usage?.output_tokens);
     res.json({ reply: result.text, model: selectedModel, incomplete: result.incomplete, incompleteReason: result.incompleteReason, contextTruncated: fittedContext.droppedMessages > 0, droppedMessages: fittedContext.droppedMessages });
   } catch (error) {
@@ -1156,10 +1156,10 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     }
   }, streamFirstTokenTimeoutMs);
   firstTokenTimeout.unref();
-  const selectedReasoningEffort = groq && model === "qwen/qwen3.8-27b" ? selectReasoningEffort(fitted.messages) : "not_applicable";
+  const selectedReasoningEffort = groq && model === "qwen/qwen3.8-27b" ? (parsed.data.thinkingMode ? "high (user enabled)" : selectReasoningEffort(fitted.messages)) : "not_applicable";
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.started", requestId: res.locals.requestId, model, reasoningEffort: selectedReasoningEffort, messageCount: fitted.messages.length, estimatedInputTokens: estimated }));
   try {
-    const stream = await ai.chat.completions.create({ model, messages: toProviderMessages(fitted.messages, webContext), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true }, ...getGroqReasoningOptions(fitted.messages) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming, { signal: controller.signal, maxRetries: 0 });
+    const stream = await ai.chat.completions.create({ model, messages: toProviderMessages(fitted.messages, webContext), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true }, ...getGroqReasoningOptions(fitted.messages, parsed.data.thinkingMode) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming, { signal: controller.signal, maxRetries: 0 });
     let inputTokens: number | undefined, outputTokens: number | undefined;
     for await (const chunk of stream) {
       if (res.destroyed) break;
