@@ -24,7 +24,7 @@ function tag(item: string, name: string) {
 }
 
 const SEARCH_STOP_WORDS = new Set([
-  "найди", "найти", "пожалуйста", "покажи", "расскажи", "последние", "актуальные", "новости", "новых", "новый", "новая", "новое", "новые", "о", "об", "и", "или", "для", "по", "в", "на", "из", "к", "с", "за", "the", "a", "an", "and", "or", "for", "about", "latest", "new", "news", "what", "when", "where", "show", "find", "search"
+  "найди", "найти", "пожалуйста", "покажи", "расскажи", "последние", "актуальные", "новости", "новых", "новый", "новая", "новое", "новые", "о", "об", "и", "или", "для", "по", "в", "на", "из", "к", "с", "за", "какой", "какая", "какое", "какие", "сколько", "стоит", "продается", "продаётся", "the", "a", "an", "and", "or", "for", "about", "latest", "new", "news", "what", "when", "where", "show", "find", "search", "how", "much", "does", "is"
 ]);
 const SEARCH_SYNONYMS: Record<string, string[]> = {
   "видеокарта": ["gpu", "graphics", "graphics card", "nvidia", "amd", "intel"],
@@ -214,5 +214,5 @@ export function shouldUseWebSearch(query: string, explicitlyEnabled = false) {
   if (explicitlyEnabled) return true;
   const normalized = query.toLowerCase();
   if (/^(?:what does .+ mean|what is the meaning of .+|что значит .+|что означает .+)\??$/iu.test(normalized.trim())) return false;
-  return /\b(?:latest|today|currently|right now|this week|breaking|recent news|newest|latest version|current version|new version|release notes|release date|launch date|price of|current price|what(?: is|s) the price|how much|cost of|when (?:will|does) .*\b(?:release|launch))\b|последн(?:ие|их|яя|ее|ий)|последняя версия|текущая версия|новая версия|обновлени(?:е|я|й)|в наличии|доступен сейчас|работает ли сейчас|какая цена|сколько стоит|цена на|стоимость|цену на|сегодня|сейчас|на этой неделе|актуальн(?:ые|ых|ая|ое)|свеж(?:ие|их)|новост(?:и|ей|ях)|что нового|выш(?:ла|ел|ли)|анонс(?:ы|ирован|ировали)?|релиз(?:ы|е|а)?|когда\s+(?:выйдет|выйдут|выпустят|появится|появятся)|дата\s+(?:выхода|релиза)/iu.test(normalized);
+  return /\b(?:latest|today|currently|right now|this week|breaking|recent news|newest|latest version|current version|new version|release notes|release date|launch date|price of|current price|what(?: is|s) the price|how much|cost of|when (?:will|does) .*\b(?:release|launch))\b|последн(?:ие|их|яя|ее|ий)|последняя версия|текущая версия|новая версия|обновлени(?:е|я|й)|в наличии|доступен сейчас|работает ли сейчас|какая цена|по\s+какой\s+цене|сколько стоит|цена на|стоимость|цену на|сегодня|сейчас|на этой неделе|актуальн(?:ые|ых|ая|ое)|свеж(?:ие|их)|новост(?:и|ей|ях)|что нового|выш(?:ла|ел|ли)|анонс(?:ы|ирован|ировали)?|релиз(?:ы|е|а)?|когда\s+(?:выйдет|выйдут|выпустят|появится|появятся)|дата\s+(?:выхода|релиза)/iu.test(normalized);
 }
