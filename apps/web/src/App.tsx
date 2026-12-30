@@ -98,7 +98,9 @@ function isSupportedFile(filename: string, mime: string) {
   if (!SUPPORTED_FILE_EXTENSIONS.includes(extension)) return false;
   if (!mime) return true;
   if (["png", "jpg", "jpeg", "webp"].includes(extension)) return extension === "png" ? mime === "image/png" : extension === "webp" ? mime === "image/webp" : mime === "image/jpeg";
-  if (extension === "pdf") return mime === "application/pdf";\n  if (extension === "apk") return ["application/vnd.android.package-archive", "application/zip", "application/octet-stream"].includes(mime);\n  if (extension === "exe") return ["application/vnd.microsoft.portable-executable", "application/x-msdownload", "application/octet-stream"].includes(mime);
+  if (extension === "pdf") return mime === "application/pdf";
+  if (extension === "apk") return ["application/vnd.android.package-archive", "application/zip", "application/octet-stream"].includes(mime);
+  if (extension === "exe") return ["application/vnd.microsoft.portable-executable", "application/x-msdownload", "application/octet-stream"].includes(mime);
   if (extension === "zip") return ["application/zip", "application/x-zip-compressed"].includes(mime);
   if (OFFICE_FILE_MIMES[extension]) return mime === OFFICE_FILE_MIMES[extension];
   if (extension === "json" || extension === "ipynb") return ["application/json", "text/json", "text/plain"].includes(mime);
