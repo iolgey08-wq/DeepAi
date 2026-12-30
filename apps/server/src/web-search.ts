@@ -50,11 +50,11 @@ function relevantResults(query: string, results: WebSearchResult[]) {
     .filter((token) => token.length >= 3 && !SEARCH_STOP_WORDS.has(token)))];
   if (!tokens.length) return results;
   const groups = tokens.map((token) => [token, ...(SEARCH_SYNONYMS[token] ?? [])]);
-  const minimumMatches = Math.min(3, Math.max(1, Math.ceil(groups.length * 0.6)));
+  const minimumMatches = Math.min(3, Math.max(1, Math.ceil(groups.length * 0.5)));
   return results
     .map((result) => {
       const haystack = `${result.title} ${result.snippet}`.toLowerCase();
-      const wantsPrice = /\b(?:цена|цены|стоимость|price|pricing|cost)\b|сколько\s+стоит/iu.test(query);
+      const wantsPrice = /цена|стоимость|сколько\s+стоит|\b(?:price|pricing|cost)\b/iu.test(query);
       const wantsReleaseDate = /\b(?:release\s+date|launch\s+date)\b|дата\s+(?:выхода|релиза)/iu.test(query);
       const hasPriceSignal = /\b(?:price|pricing|cost|priced|retail|msrp)\b|цен[аы]|стоимост|ценник/iu.test(haystack);
       const hasReleaseSignal = /\b(?:release|launch|date|schedule|window|when)\b|дат[ауы]|релиз|выход/iu.test(haystack);
