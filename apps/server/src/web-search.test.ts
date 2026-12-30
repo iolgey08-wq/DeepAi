@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatWebSearchContext, parseBingRss, searchWeb, shouldUseWebSearch } from "./web-search.js";
+import { buildContextualSearchQuery, formatWebSearchContext, parseBingRss, searchWeb, shouldUseWebSearch } from "./web-search.js";
 
 test("parses and sanitizes Bing RSS results", () => {
   const xml = `<?xml version="1.0"?><rss><channel>
@@ -90,4 +90,25 @@ test("automatically enables web search for current-events questions", () => {
   assert.equal(shouldUseWebSearch("Что нового вышло на этой неделе?"), true);
   assert.equal(shouldUseWebSearch("Compare RTX 5090 and RTX 4090"), false);
   assert.equal(shouldUseWebSearch("обычный вопрос", true), true);
+});
+
+test("adds the previous user topic to short contextual follow-up searches", () => {
+  assert.equal(
+    buildContextualSearchQuery([
+      { role: "user", content: "Последние новости о видеокартах NVIDIA RTX 60" },
+      { role: "assistant", content: "Нашёл несколько публикаций." },
+      { role: "user", content: "А когда они выйдут?" }
+    ]),
+    "Последние новости о видеокартах NVIDIA RTX 60 — А когда они выйдут?"
+  );
+});
+
+test("does not rewrite standalone search questions", () => {
+  assert.equal(
+    buildContextualSearchQuery([
+      { role: "user", content: "Новости о процессорах AMD" },
+      { role: "user", content: "Сколько стоит Ryzen 9 9950X?" }
+    ]),
+    "Сколько стоит Ryzen 9 9950X?"
+  );
 });
