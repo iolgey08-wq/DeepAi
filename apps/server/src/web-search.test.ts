@@ -275,4 +275,5 @@ test("automatically enables web search for alternate price and release-date phra
   assert.equal(shouldUseWebSearch("Current price of DDR5 memory"), true);
   assert.equal(shouldUseWebSearch("When is the RTX 6090 release date?"), true);
   assert.equal(shouldUseWebSearch("What does a release date mean?"), false);
+  assert.equal(shouldUseWebSearch("Что значит дата релиза?"), false);
 });
