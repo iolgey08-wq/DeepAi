@@ -245,3 +245,22 @@ test("extracts DOCX footnotes and PowerPoint speaker notes", async () => {
   assert.match(result[0].content, /Заголовок слайда/);
   assert.match(result[0].content, /Комментарий докладчика/);
 });
+
+test("extracts cached chart labels, values and formulas from XLSX", async () => {
+  const archive = storedZip([
+    { name: "xl/workbook.xml", content: '<workbook xmlns:r="r"><sheets><sheet name="Продажи" r:id="rId1"/></sheets></workbook>' },
+    { name: "xl/_rels/workbook.xml.rels", content: '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>' },
+    { name: "xl/worksheets/sheet1.xml", content: '<worksheet><sheetData><row r="1"><c r="A1"><v>Март</v></c></row></sheetData></worksheet>' },
+    { name: "xl/charts/chart1.xml", content: '<c:chartSpace><c:title><c:tx><c:rich><a:p><a:r><a:t>Выручка</a:t></a:r></a:p></c:rich></c:tx></c:title><c:cat><c:strCache><c:pt><c:v>Март</c:v></c:pt></c:strCache></c:cat><c:val><c:numCache><c:pt><c:v>1250</c:v></c:pt></c:numCache></c:val><c:f>Sheet1!$B$2:$B$2</c:f></c:chartSpace>' }
+  ]);
+  const result = await extractDocumentAttachments([{
+    role: "user",
+    content: "Проанализируй диаграмму",
+    files: [{ filename: "sales.xlsx", data: "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64," + archive }]
+  }]);
+  assert.match(result[0].content, /Диаграмма 1/);
+  assert.match(result[0].content, /Выручка/);
+  assert.match(result[0].content, /Март/);
+  assert.match(result[0].content, /1250/);
+  assert.match(result[0].content, /Sheet1!\$B\$2:\$B\$2/);
+});
