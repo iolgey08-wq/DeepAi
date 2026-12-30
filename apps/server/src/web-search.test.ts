@@ -184,6 +184,16 @@ test("does not rewrite standalone search questions", () => {
   );
 });
 
+test("accepts numeric currency prices even when price words are absent", async () => {
+  for (const [currency, amount] of [["€", "2,499"], ["$", "1,999"], ["£", "1,799"]]) {
+    const results = await searchWeb("цена RTX 5090", async () => new Response(
+      `<rss><item><title>RTX 5090 retail listing</title><link>https://example.com/rtx5090-${encodeURIComponent(currency)}</link><description>Available now for ${currency}${amount}.</description></item></rss>`,
+      { status: 200 }
+    ));
+    assert.equal(results.length, 1, `Expected numeric ${currency} price to qualify`);
+  }
+});
+
 test("finds price and release-date sources while filtering unrelated pages", async () => {
   const priceResults = await searchWeb("RTX 5090 цена в Нидерландах", async () => new Response(
     `<rss>
