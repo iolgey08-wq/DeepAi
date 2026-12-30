@@ -34,7 +34,7 @@ export const messageSchema = z.object({
     const allowed = extension === "pdf" ? mime === "application/pdf"
       : extension === "zip" ? ["application/zip", "application/x-zip-compressed"].includes(mime)
       : officeMime[extension] ? mime === officeMime[extension]
-      : extension === "json" ? ["application/json", "text/json", "text/plain"].includes(mime)
+      : extension === "json" || extension === "ipynb" ? ["application/json", "text/json", "text/plain"].includes(mime)
       : extension === "csv" ? ["text/csv", "application/csv", "text/plain", "application/vnd.ms-excel"].includes(mime)
       : extension === "tsv" ? ["text/tab-separated-values", "text/plain"].includes(mime)
       : extension === "xml" ? ["application/xml", "text/xml", "text/plain"].includes(mime)
