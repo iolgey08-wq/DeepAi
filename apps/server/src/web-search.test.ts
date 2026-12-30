@@ -184,6 +184,11 @@ test("does not rewrite standalone search questions", () => {
   );
 });
 
+test("automatically enables search for natural Russian price phrasing", () => {
+  assert.equal(shouldUseWebSearch("По какой цене продаётся RTX 5090?"), true);
+  assert.equal(shouldUseWebSearch("Сколько обойдётся новый процессор?"), true);
+});
+
 test("recognizes natural price questions in Russian and English", async () => {
   for (const query of ["По какой цене продаётся RTX 5090?", "How much is the RTX 5090?"]) {
     const results = await searchWeb(query, async () => new Response(
