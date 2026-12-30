@@ -419,9 +419,9 @@ test("includes source domains and clearly marks missing publication dates", () =
     { title: "Official product specifications", url: "https://www.example.org/specs", snippet: "Specification details." },
     { title: "Independent review", url: "https://review.example.net/device", snippet: "Review details.", publishedAt: "2026-12-29T10:30:00.000Z" }
   ]);
-  assert.match(context, /Домен источника: www?\\.example\\.org|Домен источника: example\\.org/);
+  assert.match(context, /Домен источника: www?\.example\.org|Домен источника: example\.org/);
   assert.match(context, /Дата публикации: не указана/);
-  assert.match(context, /review\\.example\\.net/);
+  assert.match(context, /review\.example\.net/);
   assert.match(context, /не полный текст статьи/);
   assert.match(context, /не называй источник официальным или надёжным только по домену/i);
 });
@@ -436,7 +436,7 @@ test("prioritizes distinct source domains before repeating a domain", async () =
     { status: 200 }
   ));
   assert.equal(results.length, 3);
-  assert.equal(new Set(results.map((result) => new URL(result.url).hostname.replace(/^www\\./, ""))).size, 2);
+  assert.equal(new Set(results.map((result) => new URL(result.url).hostname.replace(/^www\./, ""))).size, 2);
   assert.equal(results[0].url, "https://vendor.example/specs");
   assert.equal(results[1].url, "https://hardware.example/analysis");
 });
