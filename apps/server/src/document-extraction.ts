@@ -201,10 +201,27 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
       .sort(([a], [b]) => Number(a.match(/slide(\d+)/u)?.[1]) - Number(b.match(/slide(\d+)/u)?.[1]))
       .map(([, xml], index) => `Слайд ${index + 1}\n${xmlText(xml)}`).join("\n\n");
     const notes = [...entries.entries()]
-      .filter(([name]) => /^ppt\/notesSlides\/notesSlide\d+\.xml$/u.test(name))
-      .sort(([a], [b]) => Number(a.match(/notesSlide(\d+)/u)?.[1]) - Number(b.match(/notesSlide(\d+)/u)?.[1]))
-      .map(([, xml], index) => `Заметки к слайду ${index + 1}: ${xmlText(xml)}`)
-      .filter((value) => !value.endsWith(": "));
+      .filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/u.test(name))
+      .sort(([a], [b]) => Number(a.match(/slide(\d+)/u)?.[1]) - Number(b.match(/slide(\d+)/u)?.[1]))
+      .flatMap(([slideName]) => {
+        const slideNumber = Number(slideName.match(/slide(\d+)/u)?.[1]);
+        const relsName = `ppt/slides/_rels/slide${slideNumber}.xml.rels`;
+        const rels = get(relsName);
+        const relation = [...rels.matchAll(/<Relationship\b([^>]*)\/?\s*>/giu)]
+          .find((match) => /\/notesSlide$/u.test(/\bType="([^"]+)"/u.exec(match[1])?.[1] ?? ""));
+        const target = relation ? /\bTarget="([^"]+)"/u.exec(relation[1])?.[1] : undefined;
+        if (!target) return [];
+        const resolved = target.startsWith("/")
+          ? target.slice(1)
+          : (`ppt/slides/${target}`).split("/").reduce<string[]>((parts, part) => {
+              if (part === "..") parts.pop();
+              else if (part !== "." && part) parts.push(part);
+              return parts;
+            }, []).join("/");
+        const xml = get(resolved);
+        const text = xmlText(xml);
+        return text ? [`Заметки к слайду ${slideNumber}: ${text}`] : [];
+      });
     if (notes.length) result += "\n\n" + notes.join("\n\n");
   } else if (extension === "odp") {
     result = xmlText(get("content.xml"));
