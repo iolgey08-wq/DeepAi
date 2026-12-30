@@ -92,3 +92,43 @@ test("returns a safe error for a malformed PDF", async () => {
     /Не удалось прочитать PDF/
   );
 });
+
+
+function textFile(filename: string, value: string, mime = "text/plain") {
+  return { filename, data: \`data:\${mime};base64,\${Buffer.from(value, "utf8").toString("base64")}\` };
+}
+
+test("extracts JSON, CSV, Markdown, HTML and RTF text attachments", async () => {
+  const result = await extractDocumentAttachments([{
+    role: "user",
+    content: "Разбери эти данные",
+    files: [
+      textFile("data.json", '{"answer":42}', "application/json"),
+      textFile("rows.csv", "name,value\\nalpha,10", "text/csv"),
+      textFile("readme.md", "# Заголовок\\nТекст"),
+      textFile("page.html", "<html><body><h1>Привет</h1><script>ignore()</script></body></html>", "text/html")
+    ]
+  }]);
+  assert.match(result[0].content, /"answer": 42/);
+  assert.match(result[0].content, /alpha,10/);
+  assert.match(result[0].content, /# Заголовок/);
+  assert.match(result[0].content, /Привет/);
+  assert.doesNotMatch(result[0].content, /ignore\(\)/);
+});
+
+test("extracts basic RTF formatting commands into readable text", async () => {
+  const result = await extractDocumentAttachments([{
+    role: "user",
+    content: "",
+    files: [textFile("note.rtf", String.raw\`{\\rtf1\\ansi Hello\\par World}\`, "application/rtf")]
+  }]);
+  assert.match(result[0].content, /Hello/);
+  assert.match(result[0].content, /World/);
+});
+
+test("rejects malformed JSON and invalid text encodings with clear errors", async () => {
+  await assert.rejects(
+    extractDocumentAttachments([{ role: "user", content: "", files: [textFile("bad.json", "{broken", "application/json")] }]),
+    /JSON-файл содержит синтаксическую ошибку/
+  );
+});
