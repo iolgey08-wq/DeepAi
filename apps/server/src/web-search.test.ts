@@ -47,3 +47,24 @@ test("returns no unrelated sources when none match the query", async () => {
   ));
   assert.deepEqual(results, []);
 });
+
+
+test("ranks relevant results and rejects results matching only one incidental query word", async () => {
+  const results = await searchWeb("NVIDIA RTX graphics card release news", async () => new Response(
+    `<rss>
+      <item><title>Latest release news</title><link>https://example.com/incidental</link><description>General technology release news.</description></item>
+      <item><title>NVIDIA RTX graphics cards launch</title><link>https://example.com/gpu</link><description>New NVIDIA GPU release and graphics card details.</description></item>
+      <item><title>RTX graphics card market analysis</title><link>https://example.com/second</link><description>Analysis of NVIDIA graphics cards and GPU models.</description></item>
+    </rss>`,
+    { status: 200 }
+  ));
+  assert.deepEqual(results.map((result) => result.url), ["https://example.com/gpu/", "https://example.com/second/"]);
+});
+
+test("handles invalid numeric XML entities without throwing", () => {
+  const results = parseBingRss(
+    `<rss><item><title>Broken &#x110000; entity</title><link>https://example.com/</link><description>Valid description &#99999999;</description></item></rss>`
+  );
+  assert.equal(results.length, 1);
+  assert.match(results[0].title, /Broken/);
+});
