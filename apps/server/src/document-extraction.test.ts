@@ -186,7 +186,8 @@ test("extracts text from a DOCX OpenXML archive", async () => {
     content: "Прочитай документ",
     files: [{ filename: "report.docx", data: "data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64," + archive }]
   }]);
-  assert.match(result[0].content, /Привет из DOCX/);\n  assert.match(result[0].content, /Имя.*Оценка/s);
+  assert.match(result[0].content, /Привет из DOCX/);
+  assert.match(result[0].content, /Имя.*Оценка/s);
 });
 
 test("preserves XLSX sheet names, cell references, shared strings and formulas", async () => {
