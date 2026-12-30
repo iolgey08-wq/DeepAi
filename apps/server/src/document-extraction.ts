@@ -400,7 +400,75 @@ function extractTextFile(extension: string, dataUrl: string) {
   return value;
 }
 
-export async function extractDocumentAttachments(messages: ChatMessage[]): Promise<ChatMessage[]> {
+
+function inspectApk(dataUrl: string) {
+  const bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+  const minEnd = Math.max(0, bytes.length - 65_557);
+  const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (end < minEnd || end + 22 > bytes.length) throw new Error("APK повреждён: ZIP-каталог не найден.");
+  const count = bytes.readUInt16LE(end + 10);
+  const centralOffset = bytes.readUInt32LE(end + 16);
+  if (count > 20_000 || centralOffset >= bytes.length) throw new Error("APK имеет некорректную структуру.");
+  const names: string[] = [];
+  let cursor = centralOffset;
+  for (let i = 0; i < count; i += 1) {
+    if (cursor + 46 > bytes.length || bytes.readUInt32LE(cursor) !== 0x02014b50) throw new Error("APK повреждён: неверный ZIP-каталог.");
+    const nameLength = bytes.readUInt16LE(cursor + 28);
+    const extraLength = bytes.readUInt16LE(cursor + 30);
+    const commentLength = bytes.readUInt16LE(cursor + 32);
+    if (cursor + 46 + nameLength + extraLength + commentLength > bytes.length) throw new Error("APK повреждён: неверная запись архива.");
+    names.push(bytes.subarray(cursor + 46, cursor + 46 + nameLength).toString("utf8"));
+    cursor += 46 + nameLength + extraLength + commentLength;
+  }
+  if (!names.includes("AndroidManifest.xml")) throw new Error("Файл не похож на APK: AndroidManifest.xml не найден.");
+  const dex = names.filter((name) => /^classes(?:\\d+)?\\.dex$/u.test(name));
+  const native = names.filter((name) => /^lib\\/[^/]+\\/[^/]+\\.so$/u.test(name));
+  const assets = names.filter((name) => name.startsWith("assets/"));
+  return [
+    "Тип: Android APK (установочный пакет)",
+    "Размер: " + bytes.length.toLocaleString("ru-RU") + " байт",
+    "Файлов внутри: " + names.length,
+    "AndroidManifest.xml: присутствует (бинарный манифест не декодируется)",
+    "DEX-файлы: " + (dex.length ? dex.join(", ") : "не найдены"),
+    "Нативные библиотеки: " + native.length,
+    "Ресурсы assets: " + assets.length,
+    "Список содержимого (первые 80):\\n" + names.slice(0, 80).join("\\n")
+  ].join("\\n");
+}
+
+function inspectExe(dataUrl: string) {
+  const bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+  if (bytes.length < 64 || bytes.toString("ascii", 0, 2) !== "MZ") throw new Error("Файл не является корректным Windows EXE (нет сигнатуры MZ).");
+  const peOffset = bytes.readUInt32LE(0x3c);
+  if (peOffset + 24 > bytes.length || bytes.toString("ascii", peOffset, peOffset + 4) !== "PE\\0\\0") throw new Error("Файл EXE повреждён: PE-заголовок не найден.");
+  const machine = bytes.readUInt16LE(peOffset + 4);
+  const sectionCount = bytes.readUInt16LE(peOffset + 6);
+  const optionalSize = bytes.readUInt16LE(peOffset + 20);
+  const optional = peOffset + 24;
+  const magic = optionalSize >= 2 && optional + optionalSize <= bytes.length ? bytes.readUInt16LE(optional) : 0;
+  const subsystem = optionalSize >= 70 && optional + 70 <= bytes.length ? bytes.readUInt16LE(optional + 68) : 0;
+  const architectures: Record<number, string> = { 0x014c: "x86 (32-bit)", 0x8664: "x64 (64-bit)", 0xaa64: "ARM64", 0x01c4: "ARM" };
+  const subsystems: Record<number, string> = { 2: "Windows GUI", 3: "Windows console", 9: "Windows CE GUI", 10: "EFI application" };
+  const sections: string[] = [];
+  let sectionOffset = optional + optionalSize;
+  for (let i = 0; i < Math.min(sectionCount, 96) && sectionOffset + 40 <= bytes.length; i += 1, sectionOffset += 40) {
+    sections.push(bytes.subarray(sectionOffset, sectionOffset + 8).toString("ascii").replace(/\\0.*$/u, ""));
+  }
+  const ascii = bytes.toString("latin1").match(/[\\x20-\\x7e]{6,}/gu) ?? [];
+  const unicode = bytes.toString("utf16le").match(/(?:[\\x20-\\x7e]\\0){6,}/gu) ?? [];
+  const strings = [...new Set([...ascii, ...unicode.map((value) => value.replace(/\\0/g, ""))])].slice(0, 100);
+  return [
+    "Тип: Windows PE executable (EXE)",
+    "Размер: " + bytes.length.toLocaleString("ru-RU") + " байт",
+    "Архитектура: " + (architectures[machine] ?? "неизвестная (0x" + machine.toString(16) + ")"),
+    "Формат заголовка: " + (magic === 0x10b ? "PE32" : magic === 0x20b ? "PE32+" : "неизвестен"),
+    "Подсистема: " + (subsystems[subsystem] ?? (subsystem ? "код " + subsystem : "не указана")),
+    "Секции: " + (sections.join(", ") || "не прочитаны"),
+    "Извлечённые печатные строки (неполный список):\\n" + (strings.join("\\n") || "не найдены"),
+    "Безопасность: файл не запускался; это только чтение заголовка и строк."
+  ].join("\\n");
+}
+\nexport async function extractDocumentAttachments(messages: ChatMessage[]): Promise<ChatMessage[]> {
   const output: ChatMessage[] = [];
   for (const message of messages) {
     if (!message.files?.length) {
