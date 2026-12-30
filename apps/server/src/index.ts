@@ -693,7 +693,7 @@ app.get("/api/conversations", async (req, res) => {
     .map(([key, messages]) => ({ id: key.slice(prefix.length), messages }));
   res.json({ conversations });
 });
-app.put("/api/conversations/:id", conversationWriteLimiter, express.json({ limit: "48mb" }), async (req, res) => {
+app.put("/api/conversations/:id", conversationWriteLimiter, express.json({ limit: "140mb" }), async (req, res) => {
   if (database && !await databaseReady) return res.status(503).json({ error: "Хранилище истории временно недоступно" });
   const id = conversationIdSchema.safeParse(req.params.id);
   const parsed = z.object({ title: z.string().trim().min(1).max(80).optional(), projectId: z.string().uuid().nullable().optional(), messages: conversationMessagesSchema }).safeParse(req.body);
@@ -1055,7 +1055,7 @@ async function generateReply(messages: AssistantRequestMessage[], maxOutputToken
   const text = typeof content === "string" ? content.trim() : "";
   return { text: text || "Модель не вернула текстовый ответ. Попробуйте ещё раз.", usage: completion.usage ? { input_tokens: completion.usage.prompt_tokens, output_tokens: completion.usage.completion_tokens } : undefined, incomplete: completion.choices[0]?.finish_reason === "length", incompleteReason: completion.choices[0]?.finish_reason === "length" ? "max_output_tokens" : undefined };
 }
-app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
+app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "140mb" }), async (req, res) => {
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) {
     console.warn(JSON.stringify({ level: "warn", scope: "chat.validation", requestId: res.locals.requestId, issues: parsed.error.issues.map((issue) => ({ path: issue.path.map(String), code: issue.code, message: issue.message })) }));
@@ -1104,7 +1104,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   }
 });
 
-app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "48mb" }), async (req, res) => {
+app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrentGenerations, express.json({ limit: "140mb" }), async (req, res) => {
   const requestStartedAt = Date.now();
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) {
