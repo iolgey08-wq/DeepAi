@@ -129,7 +129,7 @@ function unzipTextEntries(dataUrl: string) {
     else if (method === 8) output = inflateRawSync(compressed, { maxOutputLength: MAX_ARCHIVE_ENTRY_BYTES });
     else continue;
     if (output.length !== uncompressedSize) throw new Error("Размер распакованного файла не совпадает с ZIP-записью.");
-    if (/\.(?:xml|rels|txt|csv|tsv|md|json|ya?ml|html?|css|js|ts|tsx?|jsx|py|java|c|h|cpp|hpp|go|rs|sql|sh|toml|ini)$/iu.test(name)) {
+    if (/\.(?:xml|rels|txt|csv|tsv|md|json|ya?ml|html?|css|js|ts|tsx?|jsx|py|java|c|h|cpp|hpp|go|rs|sql|sh|toml|ini|log|env|properties|bat|ps1|php|rb|swift|kt|cs|r|tex|vue|svelte|ipynb)$/iu.test(name)) {
       entries.set(name, output.toString("utf8"));
     }
   }
@@ -188,7 +188,7 @@ function extractTextFile(extension: string, dataUrl: string) {
   const value = decodeText(dataUrl);
   if (extension === "rtf") return extractRtf(value);
   if (extension === "html" || extension === "htm") return extractHtml(value);
-  if (extension === "json") {
+  if (extension === "json" || extension === "ipynb") {
     try { return JSON.stringify(JSON.parse(value), null, 2); }
     catch { throw new Error("JSON-файл содержит синтаксическую ошибку."); }
   }
