@@ -1,4 +1,5 @@
 name: CI
+# Keep the document-extraction and attachment regression suite in the deployment gate.
 
 on:
   push:
