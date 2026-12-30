@@ -437,6 +437,6 @@ test("prioritizes distinct source domains before repeating a domain", async () =
   ));
   assert.equal(results.length, 3);
   assert.equal(new Set(results.map((result) => new URL(result.url).hostname.replace(/^www\./, ""))).size, 2);
-  assert.equal(results[0].url, "https://vendor.example/specs");
+  assert.equal(results[0].url, "https://www.vendor.example/specs");
   assert.equal(results[1].url, "https://hardware.example/analysis");
 });
