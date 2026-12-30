@@ -23,7 +23,10 @@ export const messageSchema = z.object({
   }).superRefine((file, context) => {
     const extension = file.filename.split(".").pop()?.toLowerCase() ?? "";
     const mime = file.data.slice(5, file.data.indexOf(";")).toLowerCase();
-    const officeMime: Record<string, string> = {\n      doc: "application/msword",\n      xls: "application/vnd.ms-excel",\n      ppt: "application/vnd.ms-powerpoint",
+    const officeMime: Record<string, string> = {
+      doc: "application/msword",
+      xls: "application/vnd.ms-excel",
+      ppt: "application/vnd.ms-powerpoint",
       docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -31,7 +34,8 @@ export const messageSchema = z.object({
       ods: "application/vnd.oasis.opendocument.spreadsheet",
       odp: "application/vnd.oasis.opendocument.presentation"
     };
-    const allowed = ["png", "jpg", "jpeg", "webp"].includes(extension) ? (extension === "png" ? mime === "image/png" : extension === "webp" ? mime === "image/webp" : mime === "image/jpeg")\n      : extension === "pdf" ? mime === "application/pdf"
+    const allowed = ["png", "jpg", "jpeg", "webp"].includes(extension) ? (extension === "png" ? mime === "image/png" : extension === "webp" ? mime === "image/webp" : mime === "image/jpeg")
+      : extension === "pdf" ? mime === "application/pdf"
       : extension === "zip" ? ["application/zip", "application/x-zip-compressed"].includes(mime)
       : officeMime[extension] ? mime === officeMime[extension]
       : extension === "json" || extension === "ipynb" ? ["application/json", "text/json", "text/plain"].includes(mime)
