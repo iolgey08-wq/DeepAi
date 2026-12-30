@@ -10,6 +10,19 @@ test("parses and sanitizes Bing RSS results", () => {
   assert.deepEqual(parseBingRss(xml), [{ title: "Example & source", url: "https://example.com/a", snippet: "Useful summary text." }]);
 });
 
+test("removes duplicate URLs from RSS search results", () => {
+  const xml = `<rss>
+    <item><title>First result</title><link>https://example.com/story</link><description>First description.</description></item>
+    <item><title>Duplicate result</title><link>https://example.com/story</link><description>Duplicate description.</description></item>
+    <item><title>Second result</title><link>https://example.com/other</link><description>Another description.</description></item>
+  </rss>`;
+  const results = parseBingRss(xml);
+  assert.deepEqual(results.map((result) => result.url), [
+    "https://example.com/story",
+    "https://example.com/other"
+  ]);
+});
+
 test("limits the number of RSS results", () => {
   const xml = Array.from({ length: 8 }, (_, i) => `<item><title>Title ${i}</title><link>https://example.com/${i}</link><description>Snippet ${i}</description></item>`).join("");
   assert.equal(parseBingRss(xml, 3).length, 3);
