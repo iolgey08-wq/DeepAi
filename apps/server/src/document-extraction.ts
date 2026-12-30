@@ -121,7 +121,7 @@ function unzipTextEntries(dataUrl: string) {
     const localOffset = bytes.readUInt32LE(cursor + 42);
     const name = bytes.subarray(cursor + 46, cursor + 46 + nameLength).toString("utf8");
     cursor += 46 + nameLength + extraLength + commentLength;
-    if (!name || name.endsWith("/") || name.startsWith("/") || name.split("/").includes("..")) continue;
+    if (!name || name.endsWith("/") || name.startsWith("/") || name.includes("\\\\") || name.split("/").includes("..") || /^[a-z]:/iu.test(name)) continue;
     if (uncompressedSize > MAX_ARCHIVE_ENTRY_BYTES) throw new Error("Один из файлов архива превышает лимит распаковки.");
     total += uncompressedSize;
     if (total > MAX_EXTRACTED_CHARS * 4) throw new Error("Распакованный архив превышает безопасный лимит.");
@@ -129,7 +129,7 @@ function unzipTextEntries(dataUrl: string) {
     const localNameLength = bytes.readUInt16LE(localOffset + 26);
     const localExtraLength = bytes.readUInt16LE(localOffset + 28);
     const dataStart = localOffset + 30 + localNameLength + localExtraLength;
-    const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
+    if (dataStart < localOffset || dataStart + compressedSize > bytes.length) throw new Error("Данные ZIP-файла повреждены.");\n    const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
     let output: Buffer;
     if (method === 0) output = Buffer.from(compressed);
     else if (method === 8) output = inflateRawSync(compressed, { maxOutputLength: MAX_ARCHIVE_ENTRY_BYTES });
@@ -146,7 +146,7 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
   const entries = unzipTextEntries(dataUrl);
   const get = (name: string) => entries.get(name) ?? "";
   let result = "";
-  if (extension === "docx") result = xmlText(get("word/document.xml"));
+  if (extension === "docx") {\n    const parts = ["word/document.xml", ...[...entries.keys()].filter((name) => /^word\\/(?:header|footer)\\d+\\.xml$/u.test(name)).sort()];\n    result = parts.map((name) => xmlText(get(name))).filter(Boolean).join("\\n\\n");\n  }
   else if (extension === "odt") result = xmlText(get("content.xml"));
   else if (extension === "pptx") {
     result = [...entries.entries()]
