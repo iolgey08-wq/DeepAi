@@ -18,12 +18,12 @@ export const messageSchema = z.object({
   content: z.string().max(20000),
   images: z.array(z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^image\/(?:png|jpeg|webp)$/, 4 * 1024 * 1024))).max(4).optional(),
   files: z.array(z.object({
-    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt|rtf|docx|xlsx|pptx|odt|ods|odp|csv|tsv|md|json|xml|html?|ya?ml|zip|py|js|jsx|ts|tsx|css|sql|java|c|h|cpp|hpp|go|rs|sh|toml|ini|log|env|properties|bat|ps1|php|rb|swift|kt|cs|r|tex|vue|svelte|ipynb)$/iu),
-    data: z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^(?:application\/[a-z0-9.+-]+|text\/[a-z0-9.+-]+)$/, 4 * 1024 * 1024))
+    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt|rtf|doc|xls|ppt|docx|xlsx|pptx|odt|ods|odp|png|jpg|jpeg|webp|csv|tsv|md|json|xml|html?|ya?ml|zip|py|js|jsx|ts|tsx|css|sql|java|c|h|cpp|hpp|go|rs|sh|toml|ini|log|env|properties|bat|ps1|php|rb|swift|kt|cs|r|tex|vue|svelte|ipynb)$/iu),
+    data: z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^(?:application\/[a-z0-9.+-]+|text\/[a-z0-9.+-]+|image\/(?:png|jpeg|webp))$/, 4 * 1024 * 1024))
   }).superRefine((file, context) => {
     const extension = file.filename.split(".").pop()?.toLowerCase() ?? "";
     const mime = file.data.slice(5, file.data.indexOf(";")).toLowerCase();
-    const officeMime: Record<string, string> = {
+    const officeMime: Record<string, string> = {\n      doc: "application/msword",\n      xls: "application/vnd.ms-excel",\n      ppt: "application/vnd.ms-powerpoint",
       docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -31,7 +31,7 @@ export const messageSchema = z.object({
       ods: "application/vnd.oasis.opendocument.spreadsheet",
       odp: "application/vnd.oasis.opendocument.presentation"
     };
-    const allowed = extension === "pdf" ? mime === "application/pdf"
+    const allowed = ["png", "jpg", "jpeg", "webp"].includes(extension) ? (extension === "png" ? mime === "image/png" : extension === "webp" ? mime === "image/webp" : mime === "image/jpeg")\n      : extension === "pdf" ? mime === "application/pdf"
       : extension === "zip" ? ["application/zip", "application/x-zip-compressed"].includes(mime)
       : officeMime[extension] ? mime === officeMime[extension]
       : extension === "json" || extension === "ipynb" ? ["application/json", "text/json", "text/plain"].includes(mime)
