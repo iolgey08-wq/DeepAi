@@ -161,7 +161,9 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
   const get = (name: string) => entries.get(name) ?? "";
   let result = "";
   if (extension === "docx") {
-    const parts = ["word/document.xml", ...[...entries.keys()].filter((name) => /^word\\/(?:header|footer)\\d+\\.xml$/u.test(name)).sort()];\n    result = parts.map((name) => xmlText(get(name))).filter(Boolean).join("\n\n");\n  }
+    const parts = ["word/document.xml", ...[...entries.keys()].filter((name) => /^word\/(?:header|footer)\d+\.xml$/u.test(name)).sort()];
+    result = parts.map((name) => xmlText(get(name))).filter(Boolean).join("\n\n");
+  }
   else if (extension === "odt") result = xmlText(get("content.xml"));
   else if (extension === "pptx") {
     result = [...entries.entries()]
