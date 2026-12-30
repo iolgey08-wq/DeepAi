@@ -407,7 +407,7 @@ export async function extractDocumentAttachments(messages: ChatMessage[]): Promi
     }
     const documents = await Promise.all(message.files.map(async (file) => {
       const extension = file.filename.split(".").pop()?.toLowerCase() ?? "";
-      const extracted = ["png", "jpg", "jpeg", "webp"].includes(extension)
+      const extracted = ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"].includes(extension)
         ? await extractImageText(file.data)
         : ["doc", "xls", "ppt"].includes(extension)
           ? extractLegacyOffice(extension, file.data)
