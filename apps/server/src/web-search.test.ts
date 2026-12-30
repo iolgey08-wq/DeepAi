@@ -36,6 +36,15 @@ test("deduplicates equivalent URLs after removing tracking parameters and fragme
   ]);
 });
 
+test("canonicalizes query parameter order and case-insensitive tracking keys", () => {
+  const xml = `<rss>
+    <item><title>First result</title><link>https://EXAMPLE.com:443/story?z=9&amp;UTM_SOURCE=feed&amp;a=1</link><description>First description.</description></item>
+    <item><title>Duplicate result</title><link>https://example.com/story?a=1&amp;z=9&amp;utm_medium=email</link><description>Duplicate description.</description></item>
+  </rss>`;
+  const results = parseBingRss(xml);
+  assert.deepEqual(results.map((result) => result.url), ["https://example.com/story?a=1&z=9"]);
+});
+
 test("limits the number of RSS results", () => {
   const xml = Array.from({ length: 8 }, (_, i) => `<item><title>Title ${i}</title><link>https://example.com/${i}</link><description>Snippet ${i}</description></item>`).join("");
   assert.equal(parseBingRss(xml, 3).length, 3);
