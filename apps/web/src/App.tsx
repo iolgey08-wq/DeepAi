@@ -749,8 +749,7 @@ export default function App() {
         const { value, done } = await reader.read();
         if (requestGeneration !== accountSyncGeneration.current || done) break;
         buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("
-");
+        const lines = buffer.split("\n");
         buffer = lines.pop() ?? "";
         for (const line of lines) processLine(line.trimEnd());
       }
@@ -1029,8 +1028,7 @@ _Ошибка: ${reason}_` : `Не получилось получить отв�
       })
     ];
     const safeName = title.toLowerCase().replace(/[^\p{L}\p{N}-]+/gu, "-").replace(/^-|-$/g, "").slice(0, 48) || "dialog";
-    const blob = new Blob([lines.join("
-")], { type: "text/markdown;charset=utf-8" });
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
