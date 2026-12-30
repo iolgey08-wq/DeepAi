@@ -31,14 +31,14 @@ function normalizeImportMessage(value: unknown): { message: Message; removedAtta
         const file = item as Record<string, unknown>;
         if (typeof file.filename !== "string" || file.filename.length > 120 ||
             !/^[\p{L}\p{N} _().-]+\.[a-z0-9]+$/iu.test(file.filename) ||
-            typeof file.data !== "string" || file.data.length > 5_600_000) {
+            typeof file.data !== "string" || file.data.length > 140_000_000) {
           removedAttachments++;
           continue;
         }
         const match = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(file.data);
         if (!match || match[2].length % 4 !== 0 || !isSupportedFile(file.filename, match[1].toLowerCase())) { removedAttachments++; continue; }
         const padding = match[2].endsWith("==") ? 2 : match[2].endsWith("=") ? 1 : 0;
-        if (Math.floor(match[2].length * 3 / 4) - padding > 4 * 1024 * 1024) { removedAttachments++; continue; }
+        if (Math.floor(match[2].length * 3 / 4) - padding > (["apk", "exe"].includes(file.filename.split(".").pop()?.toLowerCase() ?? "") ? 100 : 4) * 1024 * 1024) { removedAttachments++; continue; }
         files.push({ filename: file.filename, data: file.data });
       }
     } else {
@@ -788,9 +788,9 @@ _Ошибка: ${reason}_` : `Не получилось получить отв�
         setAttachmentError("Этот формат пока не поддерживается. Можно прикреплять документы, таблицы, презентации, текстовые файлы, код и ZIP-архивы.");
         continue;
       }
-      const maxFileSize = extension === "apk" || extension === "exe" ? 16 * 1024 * 1024 : 4 * 1024 * 1024;
+      const maxFileSize = extension === "apk" || extension === "exe" ? 100 * 1024 * 1024 : 4 * 1024 * 1024;
       if (file.size > maxFileSize) {
-        setAttachmentError(`Размер ${file.name} превышает лимит ${extension === "apk" || extension === "exe" ? "16" : "4"} МиБ.`);
+        setAttachmentError(`Размер ${file.name} превышает лимит ${extension === "apk" || extension === "exe" ? "100" : "4"} МиБ.`);
         continue;
       }
       if (isDocument && documentCount >= 4) {
