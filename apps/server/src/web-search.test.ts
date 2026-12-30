@@ -103,6 +103,20 @@ test("returns no results for an empty query", async () => {
   assert.deepEqual(await searchWeb("   ", async () => { throw new Error("must not fetch"); }), []);
 });
 
+test("matches Russian inflections of graphics-card queries and prefers fresher ties", async () => {
+  const results = await searchWeb("новости о видеокартах NVIDIA", async () => new Response(
+    `<rss>
+      <item><title>NVIDIA graphics card report</title><link>https://example.com/older</link><description>NVIDIA GPU graphics card update.</description><pubDate>Mon, 28 Dec 2026 10:00:00 GMT</pubDate></item>
+      <item><title>NVIDIA graphics card report</title><link>https://example.com/newer</link><description>NVIDIA GPU graphics card update.</description><pubDate>Wed, 30 Dec 2026 10:00:00 GMT</pubDate></item>
+    </rss>`,
+    { status: 200 }
+  ));
+  assert.deepEqual(results.map((result) => result.url), [
+    "https://example.com/newer",
+    "https://example.com/older"
+  ]);
+});
+
 test("filters unrelated search results for a specific query", async () => {
   const results = await searchWeb("последние новости о новых видеокартах NVIDIA", async () => new Response(
     `<rss><item><title>Microsoft Intune device management</title><link>https://example.com/intune</link><description>Manage Windows devices.</description></item><item><title>NVIDIA RTX GPU release news</title><link>https://example.com/nvidia</link><description>New graphics cards and launch details.</description></item></rss>`,
