@@ -369,3 +369,34 @@ test("keeps exact product model tokens as required relevance signals", async () 
   assert.equal(results.length, 1);
   assert.match(results[0].title, /S26 Ultra/);
 });
+
+
+test("matches Russian transliterations of manufacturers with exact model names", async () => {
+  const cases = [
+    ["цена самсунг galaxy s26 ultra", "Samsung Galaxy S26 Ultra retail price", "Available for €1,299."],
+    ["новости нвидиа rtx 5080", "NVIDIA RTX 5080 announcement", "New GPU details and launch report."],
+    ["ноутбук леново thinkpad x1", "Lenovo ThinkPad X1 laptop update", "New notebook configuration announced."]
+  ] as const;
+  for (const [query, title, description] of cases) {
+    const results = await searchWeb(query, async () => new Response(
+      `<rss><item><title>${title}</title><link>https://example.com/${encodeURIComponent(query)}</link><description>${description}</description></item></rss>`,
+      { status: 200 }
+    ));
+    assert.equal(results.length, 1, `Expected a matching manufacturer/model result for: ${query}`);
+  }
+});
+
+test("matches Russian hardware specification terms in English results", async () => {
+  const cases = [
+    ["оперативная память 32 gb", "32GB DDR5 RAM memory specification", "The system includes 32 GB of high-speed memory."],
+    ["видеопамять rtx 5080 16gb", "RTX 5080 graphics card specifications", "The GPU includes 16GB VRAM video memory."],
+    ["частота процессора ryzen 9950x", "Ryzen 9950X CPU clock frequency", "Processor clock speed and core frequency details."]
+  ] as const;
+  for (const [query, title, description] of cases) {
+    const results = await searchWeb(query, async () => new Response(
+      `<rss><item><title>${title}</title><link>https://example.com/${encodeURIComponent(query)}</link><description>${description}</description></item></rss>`,
+      { status: 200 }
+    ));
+    assert.equal(results.length, 1, `Expected a matching technical-specification result for: ${query}`);
+  }
+});
