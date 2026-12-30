@@ -81,7 +81,9 @@ export function parseBingRss(xml: string, maxResults = 5): WebSearchResult[] {
     try {
       const parsed = new URL(rawUrl);
       if (!title || !snippet || !["http:", "https:"].includes(parsed.protocol)) continue;
-      results.push({ title, url: parsed.toString(), snippet, ...(publishedAt ? { publishedAt } : {}) });
+      const normalizedUrl = parsed.toString();
+      if (results.some((result) => result.url === normalizedUrl)) continue;
+      results.push({ title, url: normalizedUrl, snippet, ...(publishedAt ? { publishedAt } : {}) });
     } catch { /* Ignore malformed search results. */ }
     if (results.length >= maxResults) break;
   }
