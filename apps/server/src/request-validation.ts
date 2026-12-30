@@ -19,10 +19,15 @@ export const messageSchema = z.object({
   images: z.array(z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^image\/(?:png|jpeg|webp|bmp|gif|tiff)$/, 4 * 1024 * 1024))).max(4).optional(),
   files: z.array(z.object({
     filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt|rtf|doc|xls|ppt|docx|docm|dotx|dotm|xlsx|xlsm|xltx|xltm|pptx|pptm|potx|potm|ppsx|ppsm|odt|ods|odp|png|jpg|jpeg|webp|bmp|gif|tif|tiff|csv|tsv|md|json|xml|html?|ya?ml|zip|py|js|jsx|ts|tsx|css|sql|java|c|h|cpp|hpp|go|rs|sh|toml|ini|log|env|properties|bat|ps1|php|rb|swift|kt|cs|r|tex|vue|svelte|ipynb|apk|exe)$/iu),
-    data: z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^(?:application\/[a-z0-9.+-]+|text\/[a-z0-9.+-]+|image\/(?:png|jpeg|webp|bmp|gif|tiff))$/, 4 * 1024 * 1024))
+    data: z.string().max(22_400_000).refine((value) => isValidBase64DataUrl(value, /^(?:application\/[a-z0-9.+-]+|text\/[a-z0-9.+-]+|image\/(?:png|jpeg|webp|bmp|gif|tiff))$/, 16 * 1024 * 1024))
   }).superRefine((file, context) => {
     const extension = file.filename.split(".").pop()?.toLowerCase() ?? "";
     const mime = file.data.slice(5, file.data.indexOf(";")).toLowerCase();
+    const encoded = file.data.slice(file.data.indexOf(",") + 1);
+    const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+    const fileBytes = Math.floor(encoded.length * 3 / 4) - padding;
+    const maxFileBytes = extension === "apk" || extension === "exe" ? 16 * 1024 * 1024 : 4 * 1024 * 1024;
+    if (fileBytes > maxFileBytes) context.addIssue({ code: z.ZodIssueCode.custom, message: "Attachment exceeds the per-file size limit" });
     const officeMime: Record<string, string> = {
       doc: "application/msword",
       xls: "application/vnd.ms-excel",
