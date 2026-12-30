@@ -2,7 +2,7 @@ import { z } from "zod";
 
 function isValidBase64DataUrl(value: string, mimePattern: RegExp, maxBytes: number) {
   const match = /^data:([^;,]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
-  if (!match || !mimePattern.test(match[1])) return false;
+  if (!match || !mimePattern.test(match[1].toLowerCase())) return false;
   const encoded = match[2];
   if (encoded.length % 4 !== 0) return false;
   const decoded = Buffer.from(encoded, "base64");
@@ -48,7 +48,7 @@ export const messageSchema = z.object({
     const allowed = ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"].includes(extension) ? (extension === "png" ? mime === "image/png" : extension === "webp" ? mime === "image/webp" : extension === "bmp" ? mime === "image/bmp" : extension === "gif" ? mime === "image/gif" : extension === "tif" || extension === "tiff" ? mime === "image/tiff" : mime === "image/jpeg")
       : extension === "pdf" ? mime === "application/pdf"
       : extension === "zip" ? ["application/zip", "application/x-zip-compressed"].includes(mime)
-      : officeMime[extension] ? mime === officeMime[extension]
+      : officeMime[extension] ? mime === officeMime[extension].toLowerCase()
       : extension === "json" || extension === "ipynb" ? ["application/json", "text/json", "text/plain"].includes(mime)
       : extension === "csv" ? ["text/csv", "application/csv", "text/plain", "application/vnd.ms-excel"].includes(mime)
       : extension === "tsv" ? ["text/tab-separated-values", "text/plain"].includes(mime)
