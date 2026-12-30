@@ -106,7 +106,7 @@ function unzipTextEntries(dataUrl: string) {
   let total = 0;
   for (let index = 0; index < entryCount; index += 1) {
     if (cursor + 46 > bytes.length || bytes.readUInt32LE(cursor) !== 0x02014b50) throw new Error("Центральный каталог ZIP повреждён.");
-    const method = bytes.readUInt16LE(cursor + 10);
+    const flags = bytes.readUInt16LE(cursor + 8);\n    if (flags & 1) throw new Error("Зашифрованные ZIP-архивы пока не поддерживаются.");\n    const method = bytes.readUInt16LE(cursor + 10);
     const compressedSize = bytes.readUInt32LE(cursor + 20);
     const uncompressedSize = bytes.readUInt32LE(cursor + 24);
     const nameLength = bytes.readUInt16LE(cursor + 28);
