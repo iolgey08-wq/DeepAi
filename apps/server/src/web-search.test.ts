@@ -267,3 +267,12 @@ test("automatically enables web search for version, update, and availability que
   assert.equal(shouldUseWebSearch("Is this service currently available?"), true);
   assert.equal(shouldUseWebSearch("Explain how software versioning works"), false);
 });
+
+test("automatically enables web search for alternate price and release-date phrasing", () => {
+  assert.equal(shouldUseWebSearch("Какая цена RTX 5090?"), true);
+  assert.equal(shouldUseWebSearch("Сколько стоит RTX 5090 сейчас?"), true);
+  assert.equal(shouldUseWebSearch("What is the price of the RTX 5090?"), true);
+  assert.equal(shouldUseWebSearch("Current price of DDR5 memory"), true);
+  assert.equal(shouldUseWebSearch("When is the RTX 6090 release date?"), true);
+  assert.equal(shouldUseWebSearch("What does a release date mean?"), false);
+});
