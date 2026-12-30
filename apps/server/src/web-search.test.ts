@@ -193,3 +193,16 @@ test("automatically enables web search for English price and release-date questi
   assert.equal(shouldUseWebSearch("How much does the RTX 5090 cost?"), true);
   assert.equal(shouldUseWebSearch("When will the next GPU launch?"), true);
 });
+
+test("parses Atom feed entries and alternate links", () => {
+  const xml = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+    <entry><title>GPU launch update</title><link rel="alternate" href="https://example.com/gpu-atom"/>
+      <summary>New graphics card launch details.</summary><updated>2026-12-30T09:00:00Z</updated></entry>
+  </feed>`;
+  const results = parseBingRss(xml);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].url, "https://example.com/gpu-atom");
+  assert.equal(results[0].publishedAt, "2026-12-30T09:00:00.000Z");
+  assert.match(results[0].snippet, /graphics card launch/);
+});
+
