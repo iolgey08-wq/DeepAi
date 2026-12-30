@@ -259,3 +259,11 @@ test("rejects non-HTTP Atom alternate links", () => {
   </entry></feed>`;
   assert.deepEqual(parseBingRss(xml), []);
 });
+
+test("automatically enables web search for version, update, and availability questions", () => {
+  assert.equal(shouldUseWebSearch("Какая последняя версия Android?"), true);
+  assert.equal(shouldUseWebSearch("Когда выйдет новая версия приложения?"), true);
+  assert.equal(shouldUseWebSearch("Есть ли RTX 5090 в наличии?"), true);
+  assert.equal(shouldUseWebSearch("Is this service currently available?"), true);
+  assert.equal(shouldUseWebSearch("Explain how software versioning works"), false);
+});
