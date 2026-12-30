@@ -1,5 +1,6 @@
 import { inflateRawSync } from "node:zlib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { createCanvas } from "@napi-rs/canvas";
 import { parseDoc, parsePpt, parseXls } from "@christophervr/ole2";
 import { createWorker } from "tesseract.js";
 import type { ChatMessage } from "./request-validation.js";
@@ -8,6 +9,7 @@ const MAX_PDF_PAGES = 100;
 const MAX_EXTRACTED_CHARS = 120_000;
 const MAX_ARCHIVE_ENTRIES = 40;
 const MAX_ARCHIVE_ENTRY_BYTES = 2 * 1024 * 1024;
+const MAX_SCANNED_PDF_PAGES = 10;
 let ocrWorkerPromise: ReturnType<typeof createWorker> | undefined;
 
 function decodeText(dataUrl: string) {
@@ -96,7 +98,24 @@ async function extractPdf(dataUrl: string) {
           existing.right = Math.max(existing.right, item.x + item.width);
         }
       }
-      const pageText = lines.sort((a, b) => b.y - a.y).map((entry) => entry.text).join("\n").replace(/[ \t]+/gu, " ").trim();
+      let pageText = lines.sort((a, b) => b.y - a.y).map((entry) => entry.text).join("\n").replace(/[ \t]+/gu, " ").trim();
+      if (!pageText) {
+        const scannedPages = pages.filter((entry) => entry.startsWith("[OCR]")).length;
+        if (scannedPages >= MAX_SCANNED_PDF_PAGES) throw new Error("В PDF слишком много страниц-сканов для OCR (максимум 10).");
+        const viewport = page.getViewport({ scale: 1.4 });
+        const scale = Math.min(1, 1800 / viewport.width);
+        const scaledViewport = page.getViewport({ scale: 1.4 * scale });
+        const canvas = createCanvas(Math.ceil(scaledViewport.width), Math.ceil(scaledViewport.height));
+        const context = canvas.getContext("2d");
+        await page.render({
+          canvasContext: context as unknown as CanvasRenderingContext2D,
+          viewport: scaledViewport
+        }).promise;
+        const worker = await (ocrWorkerPromise ??= createWorker("eng+rus"));
+        const recognized = await worker.recognize(await canvas.encode("png"));
+        pageText = recognized.data.text.trim();
+        if (pageText) pageText = "[OCR] " + pageText;
+      }
       if (pageText) pages.push(pageText);
       total += pageText.length;
       if (total > MAX_EXTRACTED_CHARS) throw new Error("В PDF слишком много текста для одного запроса.");
@@ -105,7 +124,7 @@ async function extractPdf(dataUrl: string) {
     if (!result.trim()) throw new Error("В PDF не найден текст. Возможно, это скан без текстового слоя.");
     return result;
   } catch (error) {
-    if (error instanceof Error && /^(PDF содержит слишком много страниц|В PDF слишком много текста|В PDF не найден текст)/.test(error.message)) throw error;
+    if (error instanceof Error && /^(PDF содержит слишком много страниц|В PDF слишком много страниц-сканов|В PDF слишком много текста|В PDF не найден текст)/.test(error.message)) throw error;
     throw new Error("Не удалось прочитать PDF. Проверьте, что файл не повреждён и не защищён паролем.");
   } finally {
     await task.destroy().catch(() => undefined);
