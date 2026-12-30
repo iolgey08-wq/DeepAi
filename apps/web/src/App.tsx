@@ -1,16 +1,30 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { DragEvent, FormEvent } from "react";
-import { Bot, Check, Code2, Copy, Download, FileText, Folder, FolderPlus, GitBranch, Globe, Menu, Paperclip, Pencil, Plus, RefreshCw, Search, Send, Sparkles, Square, Star, Trash2, User, Wifi, WifiOff, X } from "lucide-react";
+import { Bot, BrainCircuit, Check, Code2, Copy, Download, FileText, Folder, FolderPlus, GitBranch, Globe, Menu, Paperclip, Pencil, Plus, RefreshCw, Search, Send, Sparkles, Square, Star, Trash2, User, Wifi, WifiOff, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-type Message = { role: "user" | "assistant"; content: string; files?: Array<{ filename: string; data: string }>; images?: string[] };
+type Message = { role: "user" | "assistant"; content: string; thinkingMode?: boolean; reasoningSummary?: string; files?: Array<{ filename: string; data: string }>; images?: string[] };
 type PendingAttachment = { name: string; data: string; kind: "file" | "image" };
 type Conversation = { id: string; title: string; updatedAt: number; messages: Message[]; projectId?: string };
 type Project = { id: string; name: string; createdAt: number };
-type UsageStats = { dateUtc: string; requests: number; inputTokens: number; outputTokens: number; activeGenerations: number; limits: { perDay: number; inputTokens: number; outputTokens: number } };
+type UsageStats = { dateUtc: string; requests: number; inputTokens: number; outputTokens: number; providerUsage?: { reportedRequests: number; unavailableRequests: number; complete: boolean }; activeGenerations: number; limits: { perDay: number; inputTokens: number; outputTokens: number } };
 type AdminOverview = { model: string; reasoningEffort: string; service: { apiConfigured: boolean; databaseConfigured: boolean; telegramConfigured: boolean }; limits: Record<string, number>; adminSessionSeconds: number };
 type ToolCapabilities = { webSearch: boolean; codeInterpreter: boolean };
+
+function splitThinkingSummary(value: string, final = false): { content: string; summary: string; pending: boolean } {
+  const opening = "<deepai_summary>";
+  const closing = "</deepai_summary>";
+  const start = value.indexOf(opening);
+  if (start < 0) return { content: value, summary: "", pending: false };
+  const end = value.indexOf(closing, start + opening.length);
+  if (end < 0) return final
+    ? { content: value.replace(opening, "").trim(), summary: "", pending: false }
+    : { content: "", summary: "", pending: true };
+  const summary = value.slice(start + opening.length, end).trim();
+  const content = (value.slice(0, start) + value.slice(end + closing.length)).trim();
+  return { content, summary, pending: false };
+}
 
 function isMessage(value: unknown): value is Message {
   if (value === null || typeof value !== "object") return false;
@@ -18,17 +32,45 @@ function isMessage(value: unknown): value is Message {
   return (candidate.role === "user" || candidate.role === "assistant") && typeof candidate.content === "string";
 }
 
-function isImportMessage(value: unknown): value is Message {
-  if (!isMessage(value)) return false;
+function normalizeImportMessage(value: unknown): { message: Message; removedAttachments: number } | null {
+  if (!isMessage(value)) return null;
   const candidate = value as unknown as Record<string, unknown>;
-  if (typeof candidate.content !== "string" || candidate.content.length > 20000) return false;
-  if (candidate.images !== undefined && (!Array.isArray(candidate.images) || candidate.images.length > 4 || candidate.images.some((item) => typeof item !== "string" || item.length > 5_600_000 || !/^data:image\/(?:png|jpeg|webp);base64,/.test(item)))) return false;
-  if (candidate.files !== undefined && (!Array.isArray(candidate.files) || candidate.files.length > 2 || candidate.files.some((item) => {
-    if (!item || typeof item !== "object") return true;
-    const file = item as Record<string, unknown>;
-    return typeof file.filename !== "string" || file.filename.length > 120 || !/^[\p{L}\p{N} _().-]+\.(?:pdf|txt)$/iu.test(file.filename) || typeof file.data !== "string" || file.data.length > 5_600_000 || !/^data:(?:application\/pdf|text\/plain);base64,/.test(file.data);
-  }))) return false;
-  return true;
+  if (value.content.length > 20000) return null;
+  let removedAttachments = 0;
+  const files: NonNullable<Message["files"]> = [];
+  if (candidate.files !== undefined) {
+    if (Array.isArray(candidate.files)) {
+      for (const item of candidate.files) {
+        if (files.length >= 4 || !item || typeof item !== "object") { removedAttachments++; continue; }
+        const file = item as Record<string, unknown>;
+        if (typeof file.filename !== "string" || file.filename.length > 120 ||
+            !/^[\p{L}\p{N} _().-]+\.[a-z0-9]+$/iu.test(file.filename) ||
+            typeof file.data !== "string" || file.data.length > 140_000_000) {
+          removedAttachments++;
+          continue;
+        }
+        const match = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(file.data);
+        if (!match || match[2].length % 4 !== 0 || !isSupportedFile(file.filename, match[1].toLowerCase())) { removedAttachments++; continue; }
+        const padding = match[2].endsWith("==") ? 2 : match[2].endsWith("=") ? 1 : 0;
+        if (Math.floor(match[2].length * 3 / 4) - padding > (["apk", "exe"].includes(file.filename.split(".").pop()?.toLowerCase() ?? "") ? 100 : 4) * 1024 * 1024) { removedAttachments++; continue; }
+        files.push({ filename: file.filename, data: file.data });
+      }
+    } else {
+      removedAttachments++;
+    }
+  }
+  if (candidate.images !== undefined) removedAttachments += Array.isArray(candidate.images) ? candidate.images.length : 1;
+  if (candidate.audio !== undefined) removedAttachments++;
+  if (candidate.video !== undefined) removedAttachments++;
+  if (candidate.role === "assistant" && files.length) {
+    removedAttachments += files.length;
+    files.length = 0;
+  }
+  if (!value.content.trim() && files.length === 0) return null;
+  return {
+    message: { role: value.role, content: value.content, ...(files.length ? { files } : {}) },
+    removedAttachments
+  };
 }
 
 function readStoredValue(key: string): string | null {
@@ -52,6 +94,39 @@ function loadLegacyMessages(): Message[] {
     return parsed.filter(isMessage).slice(-100);
   } catch { return []; }
 }
+
+const SUPPORTED_FILE_EXTENSIONS = ["pdf", "txt", "rtf", "doc", "xls", "ppt", "docx", "xlsx", "pptx", "odt", "ods", "odp", "png", "jpg", "jpeg", "webp", "csv", "tsv", "md", "json", "xml", "html", "htm", "yaml", "yml", "zip", "py", "js", "jsx", "ts", "tsx", "css", "sql", "java", "c", "h", "cpp", "hpp", "go", "rs", "sh", "toml", "ini", "log", "env", "properties", "bat", "ps1", "php", "rb", "swift", "kt", "cs", "r", "tex", "vue", "svelte", "ipynb", "apk", "exe"];
+const OFFICE_FILE_MIMES: Record<string, string> = {
+  doc: "application/msword",
+  xls: "application/vnd.ms-excel",
+  ppt: "application/vnd.ms-powerpoint",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  odt: "application/vnd.oasis.opendocument.text",
+  ods: "application/vnd.oasis.opendocument.spreadsheet",
+  odp: "application/vnd.oasis.opendocument.presentation"
+};
+function isSupportedFile(filename: string, mime: string) {
+  const extension = filename.split(".").pop()?.toLowerCase() ?? "";
+  if (!SUPPORTED_FILE_EXTENSIONS.includes(extension)) return false;
+  if (!mime) return true;
+  if (["png", "jpg", "jpeg", "webp"].includes(extension)) return extension === "png" ? mime === "image/png" : extension === "webp" ? mime === "image/webp" : mime === "image/jpeg";
+  if (extension === "pdf") return mime === "application/pdf";
+  if (extension === "apk") return ["application/vnd.android.package-archive", "application/zip", "application/octet-stream"].includes(mime);
+  if (extension === "exe") return ["application/vnd.microsoft.portable-executable", "application/x-msdownload", "application/octet-stream"].includes(mime);
+  if (extension === "zip") return ["application/zip", "application/x-zip-compressed"].includes(mime);
+  if (OFFICE_FILE_MIMES[extension]) return mime === OFFICE_FILE_MIMES[extension];
+  if (extension === "json" || extension === "ipynb") return ["application/json", "text/json", "text/plain"].includes(mime);
+  if (extension === "csv") return ["text/csv", "application/csv", "text/plain", "application/vnd.ms-excel"].includes(mime);
+  if (extension === "tsv") return ["text/tab-separated-values", "text/plain"].includes(mime);
+  if (extension === "xml") return ["application/xml", "text/xml", "text/plain"].includes(mime);
+  if (extension === "html" || extension === "htm") return ["text/html", "application/xhtml+xml", "text/plain"].includes(mime);
+  if (extension === "yaml" || extension === "yml") return ["application/yaml", "text/yaml", "application/x-yaml", "text/plain"].includes(mime);
+  if (extension === "rtf") return ["application/rtf", "text/rtf", "text/plain"].includes(mime);
+  return mime.startsWith("text/") || ["application/javascript", "application/x-javascript", "application/sql", "application/toml"].includes(mime);
+}
+
 type ServiceStatus = "checking" | "ready" | "needs-key" | "offline";
 function conversationDateGroup(timestamp: number): string {
   const date = new Date(timestamp);
@@ -92,6 +167,7 @@ export default function App() {
   const [status, setStatus] = useState<ServiceStatus>("checking");
   const [toolCapabilities, setToolCapabilities] = useState<ToolCapabilities>({ webSearch: false, codeInterpreter: false });
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
+  const [thinkingModeEnabled, setThinkingModeEnabled] = useState(false);
   const [codeInterpreterEnabled, setCodeInterpreterEnabled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
@@ -103,10 +179,13 @@ export default function App() {
   const [accountMode, setAccountMode] = useState(false);
   const [authError, setAuthError] = useState("");
   const [usage, setUsage] = useState<UsageStats | null>(null);
+  const [syncWarning, setSyncWarning] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [accountEmail, setAccountEmail] = useState("");
   const [currentAccountPassword, setCurrentAccountPassword] = useState("");
   const [newAccountPassword, setNewAccountPassword] = useState("");
+  const [confirmNewAccountPassword, setConfirmNewAccountPassword] = useState("");
+  const [deleteAccountPassword, setDeleteAccountPassword] = useState("");
   const [accountMessage, setAccountMessage] = useState("");
   const [accountBusy, setAccountBusy] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">(() => readStoredValue("deepai-theme") === "light" ? "light" : "dark");
@@ -120,6 +199,7 @@ export default function App() {
   const [generatedImage, setGeneratedImage] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
   const [imageError, setImageError] = useState("");
+  const [imageRetryAfter, setImageRetryAfter] = useState(0);
   const endRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const imageDialogRef = useRef<HTMLElement>(null);
@@ -134,36 +214,123 @@ export default function App() {
   const activeRequest = useRef<AbortController | null>(null);
   const historyLoaded = useRef(false);
   const projectsLoaded = useRef(false);
+  const projectsPersistent = useRef(false);
   const preferencesLoaded = useRef(false);
+  const preferencesPersistent = useRef(false);
   const historySaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const historyWriteQueue = useRef<Promise<void>>(Promise.resolve());
+  const historyWriteGeneration = useRef(0);
+  const accountSyncGeneration = useRef(0);
+  const adminRequestGeneration = useRef(0);
 
   useEffect(() => {
-    fetch("/api/auth/status")
-      .then((response) => response.json())
+    if (imageRetryAfter <= 0) return;
+    const timer = window.setInterval(() => setImageRetryAfter((remaining) => Math.max(0, remaining - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [imageRetryAfter]);
+
+  useEffect(() => {
+    // A delayed mount-time status response must not overwrite a newer login,
+    // logout, or account-deletion transition. Never leave the app on its
+    // connection screen indefinitely if the server or database stalls.
+    let generation = accountSyncGeneration.current;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      // Release the startup UI even if a stale browser bundle or fetch implementation
+      // does not deliver the abort rejection promptly.
+      if (generation === accountSyncGeneration.current) {
+        setAuthRequired(false);
+        setStatus("offline");
+        setAuthChecking(false);
+      }
+    }, 8_000);
+    fetch("/api/auth/status", { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error("Authentication status unavailable");
+        return response.json();
+      })
       .then((data: { required: boolean; authenticated: boolean; mode?: string }) => {
+        if (generation !== accountSyncGeneration.current) return;
+        const isAccountSession = data.mode === "accounts" && data.authenticated;
+        if (isAccountSession) {
+          // A persisted account cookie can restore a session without running
+          // the login handler. Never hydrate account data from shared browser
+          // storage before loading this account's server-side records.
+          historyWriteGeneration.current += 1;
+          accountSyncGeneration.current += 1;
+          // This mount-time request now owns the new generation as well.
+          // Otherwise its finally handler would skip releasing the startup screen.
+          generation = accountSyncGeneration.current;
+          if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
+          historyLoaded.current = false;
+          projectsLoaded.current = false;
+          projectsPersistent.current = false;
+          preferencesLoaded.current = false;
+          preferencesPersistent.current = false;
+          setConversations([]);
+          setProjects([]);
+          setSelectedProjectId(null);
+          setPinnedConversationIds([]);
+          setMessages([]);
+          setHistoryQuery("");
+          setConversationSearchQuery("");
+          setConversationSearchOpen(false);
+          setPendingFiles([]);
+          setDraft("");
+          setTemporaryChat(false);
+          setActiveConversationId(crypto.randomUUID());
+          setTheme("dark");
+          setSyncWarning("");
+          setAccountEmail("");
+          try {
+            localStorage.removeItem("deepai-conversations");
+            localStorage.removeItem("deepai-chat-history");
+            localStorage.removeItem("deepai-projects");
+            localStorage.removeItem("deepai-pinned-conversations");
+            localStorage.removeItem("deepai-active-conversation");
+            localStorage.removeItem("deepai-theme");
+          } catch { /* Local cache may be unavailable */ }
+        }
         setAuthRequired(data.required);
         setAuthenticated(data.authenticated);
         setAccountMode(data.mode === "accounts");
       })
-      .catch(() => setAuthRequired(false))
-      .finally(() => setAuthChecking(false));
+      .catch(() => {
+        if (generation === accountSyncGeneration.current) {
+          setAuthRequired(false);
+          setStatus("offline");
+        }
+      })
+      .finally(() => {
+        window.clearTimeout(timeout);
+        if (generation === accountSyncGeneration.current) setAuthChecking(false);
+      });
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
   useEffect(() => {
     if (!accountMode || !authenticated) return;
     let cancelled = false;
+    const generation = accountSyncGeneration.current;
     fetch("/api/auth/me").then(async (response) => {
       if (!response.ok) throw new Error("Не удалось загрузить аккаунт");
       return response.json() as Promise<{ email?: string }>;
-    }).then((data) => { if (!cancelled) setAccountEmail(data.email ?? ""); })
-      .catch(() => { if (!cancelled) setAccountEmail(""); });
+    }).then((data) => {
+      if (!cancelled && generation === accountSyncGeneration.current) setAccountEmail(data.email ?? "");
+    }).catch(() => {
+      if (!cancelled && generation === accountSyncGeneration.current) setAccountEmail("");
+    });
     return () => { cancelled = true; };
   }, [accountMode, authenticated]);
 
   useEffect(() => {
     fetch("/api/health").then(async (r) => {
       if (!r.ok) return setStatus("offline");
-      const health = await r.json();
-      setStatus(health.openaiConfigured ? "ready" : "needs-key");
+      const health = await r.json() as { qwenConfigured?: boolean };
+      setStatus(health.qwenConfigured ? "ready" : "needs-key");
     }).catch(() => setStatus("offline"));
   }, []);
 
@@ -188,9 +355,12 @@ export default function App() {
     return () => { cancelled = true; };
   }, [authChecking, authRequired, authenticated]);
   async function refreshUsage() {
+    const generation = accountSyncGeneration.current;
     try {
       const response = await fetch("/api/usage");
-      if (response.ok) setUsage(await response.json() as UsageStats);
+      if (!response.ok || generation !== accountSyncGeneration.current) return;
+      const usage = await response.json() as UsageStats;
+      if (generation === accountSyncGeneration.current) setUsage(usage);
     } catch { /* usage display is optional */ }
   }
 
@@ -200,33 +370,60 @@ export default function App() {
   useEffect(() => {
     if (authChecking || (authRequired && !authenticated) || historyLoaded.current) return;
     let cancelled = false;
+    const generation = accountSyncGeneration.current;
     fetch("/api/conversations")
       .then(async (response) => {
         if (!response.ok) throw new Error("Не удалось загрузить историю");
-        return response.json() as Promise<{ conversations?: Array<{ id: string; title?: string; projectId?: string | null; messages: Message[]; updatedAt: number }> }>;
+        return response.json() as Promise<{ persistent?: boolean; conversations?: Array<{ id: string; title?: string; projectId?: string | null; messages: Message[]; updatedAt: number }> }>;
       })
       .then((data) => {
-        if (cancelled) return;
+        if (cancelled || generation !== accountSyncGeneration.current) return;
         const remote = (data.conversations ?? []).filter((item) => typeof item.id === "string" && Array.isArray(item.messages));
-        if (remote.length) {
-          const mapped = remote.map((item) => {
-            const local = conversations.find((conversation) => conversation.id === item.id);
-            return {
-              id: item.id,
-              title: item.title || local?.title || item.messages.find((message) => message.role === "user")?.content.slice(0, 38) || "Новый чат",
-              updatedAt: Number(item.updatedAt) || local?.updatedAt || Date.now(),
-              messages: item.messages,
-              ...(item.projectId ? { projectId: item.projectId } : local?.projectId ? { projectId: local.projectId } : {})
-            };
-          }).sort((a, b) => b.updatedAt - a.updatedAt);
-          setConversations(mapped);
-          const active = mapped.find((item) => item.id === activeConversationId);
-          if (active) setMessages(active.messages);
+        const localById = new Map(conversations.map((item) => [item.id, item]));
+        const remoteIds = new Set(remote.map((item) => item.id));
+        const merged = remote.map((item) => {
+          const local = localById.get(item.id);
+          const remoteUpdatedAt = Number(item.updatedAt) || 0;
+          const preferLocal = Boolean(local && local.updatedAt > remoteUpdatedAt);
+          const source = preferLocal ? local! : item;
+          return {
+            id: item.id,
+            title: source.title || item.title || item.messages.find((message) => message.role === "user")?.content.slice(0, 38) || "Новый чат",
+            updatedAt: preferLocal ? local!.updatedAt : remoteUpdatedAt || local?.updatedAt || Date.now(),
+            messages: source.messages,
+            ...(source.projectId ? { projectId: source.projectId } : item.projectId ? { projectId: item.projectId } : {})
+          };
+        });
+        const mergedIds = new Set(merged.map((item) => item.id));
+        for (const local of conversations) {
+          if (!mergedIds.has(local.id)) merged.push(local);
+        }
+        merged.sort((a, b) => b.updatedAt - a.updatedAt);
+        const mapped = merged.slice(0, 30);
+        setConversations(mapped);
+        const active = mapped.find((item) => item.id === activeConversationId);
+        if (active) setMessages(active.messages);
+        if (data.persistent === true) {
+          const unsynced = mapped.filter((item) => !remoteIds.has(item.id) || (localById.get(item.id)?.updatedAt ?? 0) > (remote.find((entry) => entry.id === item.id)?.updatedAt ?? 0));
+          for (const item of unsynced.slice(0, 8)) {
+            if (cancelled || generation !== accountSyncGeneration.current) break;
+            void fetch(`/api/conversations/${encodeURIComponent(item.id)}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ title: item.title, projectId: item.projectId ?? null, messages: item.messages })
+            }).then((response) => {
+              if (!response.ok) throw new Error("Не удалось сохранить локальный диалог");
+            }).catch(() => {
+              if (!cancelled && generation === accountSyncGeneration.current) setSyncWarning("Не удалось полностью синхронизировать локальную историю. Локальная копия сохранена.");
+            });
+          }
         }
       })
-      .catch(() => { /* Keep the browser's local history if server sync is unavailable. */ })
+      .catch(() => {
+        if (!cancelled && generation === accountSyncGeneration.current) setSyncWarning("Не удалось загрузить серверную историю. Локальная копия остаётся доступна, но синхронизация требует проверки.");
+      })
       .finally(() => {
-        if (!cancelled) historyLoaded.current = true;
+        if (!cancelled && generation === accountSyncGeneration.current) historyLoaded.current = true;
       });
     return () => { cancelled = true; };
   }, [authChecking, authRequired, authenticated, activeConversationId]);
@@ -298,18 +495,21 @@ export default function App() {
   }, [imageDialogOpen, imageBusy, settingsOpen, adminDialogOpen, conversationSearchOpen, menuOpen]);
 
   useEffect(() => {
+    const generation = ++adminRequestGeneration.current;
     fetch("/api/admin/status").then((response) => response.ok ? response.json() : null)
       .then(async (data: { authenticated?: boolean } | null) => {
-        if (!data?.authenticated) return;
+        if (generation !== adminRequestGeneration.current || !data?.authenticated) return;
         const response = await fetch("/api/admin/overview");
-        if (response.ok) {
-          setAdminOverview(await response.json() as AdminOverview);
-        }
+        if (!response.ok || generation !== adminRequestGeneration.current) return;
+        const overview = await response.json() as AdminOverview;
+        if (generation === adminRequestGeneration.current) setAdminOverview(overview);
       }).catch(() => undefined);
+    return () => { adminRequestGeneration.current += 1; };
   }, []);
 
   async function unlockAdmin(event: FormEvent) {
     event.preventDefault();
+    const generation = ++adminRequestGeneration.current;
     setAdminLoading(true);
     setAdminError("");
     try {
@@ -319,46 +519,93 @@ export default function App() {
         body: JSON.stringify({ code: adminCode })
       });
       const data = await response.json();
+      if (generation !== adminRequestGeneration.current) return;
       if (!response.ok) throw new Error(data.error || "Не удалось открыть панель");
       const overviewResponse = await fetch("/api/admin/overview");
+      if (generation !== adminRequestGeneration.current) return;
       if (!overviewResponse.ok) throw new Error("Не удалось загрузить данные панели");
-      setAdminOverview(await overviewResponse.json() as AdminOverview);
+      const overview = await overviewResponse.json() as AdminOverview;
+      if (generation !== adminRequestGeneration.current) return;
+      setAdminOverview(overview);
       setAdminCode("");
     } catch (error) {
-      setAdminError(error instanceof Error ? error.message : "Ошибка доступа");
+      if (generation === adminRequestGeneration.current) {
+        setAdminError(error instanceof Error ? error.message : "Ошибка доступа");
+      }
     } finally {
-      setAdminLoading(false);
+      if (generation === adminRequestGeneration.current) setAdminLoading(false);
     }
   }
 
   async function lockAdmin() {
-    await fetch("/api/admin/lock", { method: "POST" }).catch(() => undefined);
+    adminRequestGeneration.current += 1;
     setAdminOverview(null);
+    setAdminLoading(false);
     setAdminDialogOpen(false);
+    await fetch("/api/admin/lock", { method: "POST" }).catch(() => undefined);
   }
 
-  useEffect(() => { try { localStorage.setItem("deepai-pinned-conversations", JSON.stringify(pinnedConversationIds)); } catch { /* Optional preference */ } }, [pinnedConversationIds]);
-  useEffect(() => { try { localStorage.setItem("deepai-projects", JSON.stringify(projects)); } catch { /* Optional preference */ } }, [projects]);
+  useEffect(() => {
+    // Never persist account-scoped pins in a browser-wide cache.
+    if (authChecking || accountMode) return;
+    try { localStorage.setItem("deepai-pinned-conversations", JSON.stringify(pinnedConversationIds)); } catch { /* Optional preference */ }
+  }, [authChecking, accountMode, pinnedConversationIds]);
+  useEffect(() => {
+    // Account projects are synchronized through the authenticated API.
+    if (authChecking || accountMode) return;
+    try { localStorage.setItem("deepai-projects", JSON.stringify(projects)); } catch { /* Optional preference */ }
+  }, [authChecking, accountMode, projects]);
   useEffect(() => {
     if (authChecking || (authRequired && !authenticated) || projectsLoaded.current) return;
     let cancelled = false;
+    const generation = accountSyncGeneration.current;
     fetch("/api/projects").then(async (response) => {
       if (!response.ok) throw new Error("Не удалось загрузить проекты");
-      return response.json() as Promise<{ projects?: Project[] }>;
+      return response.json() as Promise<{ projects?: Project[]; persistent?: boolean }>;
     }).then((data) => {
-      if (cancelled) return;
-      if (data.projects?.length) setProjects(data.projects);
-      else if (projects.length) {
-        void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects }) }).catch(() => undefined);
+      if (cancelled || generation !== accountSyncGeneration.current) return;
+      projectsPersistent.current = data.persistent === true;
+      const remoteProjects = data.projects ?? [];
+      const mergedProjects = [
+        ...remoteProjects,
+        ...projects.filter((localProject) => !remoteProjects.some((remoteProject) => remoteProject.id === localProject.id))
+      ];
+      if (mergedProjects.length) setProjects(mergedProjects);
+      if (projectsPersistent.current && mergedProjects.length > remoteProjects.length) {
+        const generation = accountSyncGeneration.current;
+        void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects: mergedProjects }) })
+          .then((response) => {
+            if (!response.ok) throw new Error("Не удалось сохранить проекты");
+            if (generation !== accountSyncGeneration.current) return;
+            setSyncWarning((current) => current === "Не удалось синхронизировать проекты с сервером. Локальная копия сохранена." ? "" : current);
+          })
+          .catch(() => {
+            if (generation === accountSyncGeneration.current) setSyncWarning("Не удалось синхронизировать проекты с сервером. Локальная копия сохранена.");
+          });
       }
       projectsLoaded.current = true;
-    }).catch(() => { projectsLoaded.current = true; });
+    }).catch(() => {
+      if (!cancelled && generation === accountSyncGeneration.current) {
+        setSyncWarning("Не удалось загрузить проекты с сервера. Локальная копия сохранена.");
+        projectsLoaded.current = true;
+      }
+    });
     return () => { cancelled = true; };
   }, [authChecking, authRequired, authenticated]);
   useEffect(() => {
-    if (!projectsLoaded.current || (authRequired && !authenticated)) return;
+    if (!projectsLoaded.current || !projectsPersistent.current || (authRequired && !authenticated)) return;
+    const generation = accountSyncGeneration.current;
     const timer = setTimeout(() => {
-      void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects }) }).catch(() => undefined);
+      if (generation !== accountSyncGeneration.current) return;
+      void fetch("/api/projects", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projects }) })
+        .then((response) => {
+          if (!response.ok) throw new Error("Не удалось сохранить проекты");
+          if (generation !== accountSyncGeneration.current) return;
+          setSyncWarning((current) => current === "Не удалось синхронизировать проекты с сервером. Локальная копия сохранена." ? "" : current);
+        })
+        .catch(() => {
+          if (generation === accountSyncGeneration.current) setSyncWarning("Не удалось синхронизировать проекты с сервером. Локальная копия сохранена.");
+        });
     }, 500);
     return () => clearTimeout(timer);
   }, [projects, authRequired, authenticated]);
@@ -390,6 +637,9 @@ export default function App() {
     });
   }, [messages, activeConversationId, temporaryChat]);
   useEffect(() => {
+    // Account-backed sessions keep their data on the server. Do not mirror
+    // one account's conversations into shared browser storage.
+    if (authChecking || accountMode) return;
     try {
       localStorage.setItem("deepai-conversations", JSON.stringify(conversations));
       if (!temporaryChat) {
@@ -397,21 +647,46 @@ export default function App() {
         localStorage.setItem("deepai-chat-history", JSON.stringify(messages));
       }
     } catch { /* storage may be unavailable */ }
-  }, [conversations, activeConversationId, messages, temporaryChat]);
+  }, [authChecking, accountMode, conversations, activeConversationId, messages, temporaryChat]);
+  function persistConversation(active: Conversation) {
+    // Serialize writes so a slower, older request can never overwrite a newer snapshot.
+    const generation = historyWriteGeneration.current;
+    historyWriteQueue.current = historyWriteQueue.current.catch(() => undefined).then(async () => {
+      if (generation !== historyWriteGeneration.current) return;
+      const response = await fetch(`/api/conversations/${encodeURIComponent(active.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: active.title, projectId: active.projectId ?? null, messages: active.messages })
+      });
+      if (!response.ok) throw new Error("Не удалось сохранить историю на сервере");
+      const data = await response.json() as { persistent?: boolean };
+      if (generation !== historyWriteGeneration.current) return;
+      setSyncWarning((current) => data.persistent === false
+        ? "История пока хранится только на этом устройстве: постоянная база данных не подключена."
+        : current === "Не удалось синхронизировать историю с сервером. Изменения остались в локальной копии." ? "" : current);
+    }).catch(() => {
+      if (generation === historyWriteGeneration.current) {
+        setSyncWarning("Не удалось синхронизировать историю с сервером. Изменения остались в локальной копии.");
+      }
+    });
+  }
+
   useEffect(() => {
     if (temporaryChat || !historyLoaded.current || (authRequired && !authenticated)) return;
     const active = conversations.find((item) => item.id === activeConversationId);
     if (!active) return;
     if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
     historySaveTimer.current = setTimeout(() => {
-      void fetch(`/api/conversations/${encodeURIComponent(active.id)}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: active.title, projectId: active.projectId ?? null, messages: active.messages })
-      }).catch(() => { /* Local history remains available when server sync is offline. */ });
+      historySaveTimer.current = null;
+      persistConversation(active);
     }, 900);
     return () => {
-      if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
+      // Switching chats or unmounting must not discard the last debounced snapshot.
+      if (historySaveTimer.current) {
+        clearTimeout(historySaveTimer.current);
+        historySaveTimer.current = null;
+        persistConversation(active);
+      }
     };
   }, [conversations, activeConversationId, authRequired, authenticated, temporaryChat]);
 
@@ -433,17 +708,19 @@ export default function App() {
     setDraft("");
     setPendingFiles([]);
     setBusy(true);
+    const requestGeneration = accountSyncGeneration.current;
     const controller = new AbortController();
     activeRequest.current = controller;
-    const assistantMessage: Message = { role: "assistant", content: "" };
+    const assistantMessage: Message = { role: "assistant", content: "", ...(thinkingModeEnabled ? { thinkingMode: true } : {}) };
     setMessages([...next, assistantMessage]);
     try {
       const response = await fetch("/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
-        body: JSON.stringify({ messages: next.slice(-60), ...(webSearchEnabled ? { webSearch: true } : {}), ...(codeInterpreterEnabled ? { codeInterpreter: true } : {}) }),
+        body: JSON.stringify({ messages: next.slice(-60).filter((message) => message && (message.role === "user" || message.role === "assistant") && typeof message.content === "string" && (message.content.trim().length > 0 || Boolean(message.images?.length) || Boolean(message.files?.length))).map((message) => ({ role: message.role, content: message.content, ...(message.role === "user" && message.images?.length ? { images: message.images } : {}), ...(message.role === "user" && message.files?.length ? { files: message.files } : {}) })), ...(webSearchEnabled ? { webSearch: true } : {}), ...(codeInterpreterEnabled ? { codeInterpreter: true } : {}), ...(thinkingModeEnabled ? { thinkingMode: true } : {}) }),
         signal: controller.signal
       });
+      if (requestGeneration !== accountSyncGeneration.current) return;
       if (!response.ok) {
         if (response.status === 401) setAuthenticated(false);
         const data = await response.json().catch(() => ({}));
@@ -454,64 +731,91 @@ export default function App() {
       const decoder = new TextDecoder();
       let buffer = "";
       let answer = "";
+      let hasRenderedFirstChunk = false;
+      let renderTimer: ReturnType<typeof setTimeout> | null = null;
+
+      // Render the first provider chunk immediately so the answer visibly starts
+      // as soon as possible. Batch subsequent chunks to avoid excessive Markdown
+      // re-renders while preserving the complete final answer.
+      const flushAnswer = (final = false) => {
+        if (renderTimer !== null) {
+          clearTimeout(renderTimer);
+          renderTimer = null;
+        }
+        const parsedAnswer = thinkingModeEnabled ? splitThinkingSummary(answer, final) : { content: answer, summary: "", pending: false };
+        const finalContent = final && thinkingModeEnabled && parsedAnswer.summary && !parsedAnswer.content
+          ? "Анализ завершён, но модель не сформировала итоговый ответ. Попробуйте повторить запрос."
+          : parsedAnswer.content;
+        if (requestGeneration === accountSyncGeneration.current && (finalContent || parsedAnswer.summary || parsedAnswer.pending)) {
+          setMessages([...next, { role: "assistant", content: finalContent, ...(thinkingModeEnabled ? { thinkingMode: true, ...(parsedAnswer.summary ? { reasoningSummary: parsedAnswer.summary } : {}) } : {}) }]);
+        }
+      };
 
       const processLine = (line: string) => {
-        if (!line.startsWith("data: ")) return;
+        if (requestGeneration !== accountSyncGeneration.current || !line.startsWith("data: ")) return;
         const payload = JSON.parse(line.slice(6)) as { delta?: string; error?: string };
         if (payload.error) throw new Error(payload.error);
         if (payload.delta) {
           answer += payload.delta;
-          setMessages([...next, { role: "assistant", content: answer }]);
+          if (!hasRenderedFirstChunk) {
+            hasRenderedFirstChunk = true;
+            flushAnswer();
+          } else if (renderTimer === null) {
+            renderTimer = setTimeout(flushAnswer, 40);
+          }
         }
       };
 
       while (true) {
         const { value, done } = await reader.read();
-        if (done) break;
+        if (requestGeneration !== accountSyncGeneration.current || done) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
         buffer = lines.pop() ?? "";
         for (const line of lines) processLine(line.trimEnd());
       }
       buffer += decoder.decode();
+      if (requestGeneration !== accountSyncGeneration.current) return;
       if (buffer.trim()) processLine(buffer.trimEnd());
-      if (!answer) setMessages([...next, { role: "assistant", content: "Модель вернула пустой ответ. Попробуйте ещё раз." }]);
+      flushAnswer(true);
+      if (!answer.trim()) setMessages([...next, { role: "assistant", content: "Модель вернула пустой ответ. Попробуйте ещё раз." }]);
     } catch (error) {
-      if (!(error instanceof Error && error.name === "AbortError")) {
+      if (requestGeneration === accountSyncGeneration.current && !(error instanceof Error && error.name === "AbortError")) {
         const reason = error instanceof Error ? error.message : "Неизвестная ошибка";
-        setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content ? `${message.content}\n\n_Ошибка: ${reason}_` : `Не получилось получить ответ: ${reason}` } : message));
+        setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content ? `${message.content}
+
+_Ошибка: ${reason}_` : `Не получилось получить ответ: ${reason}` } : message));
       }
     } finally {
       if (activeRequest.current === controller) activeRequest.current = null;
-      setBusy(false);
-      void refreshUsage();
+      if (requestGeneration === accountSyncGeneration.current) {
+        setBusy(false);
+        void refreshUsage();
+      }
     }
   }
 
   async function attachFiles(fileList: FileList | null) {
     if (!fileList) return;
+    const generation = accountSyncGeneration.current;
     const selected = Array.from(fileList);
     const additions: PendingAttachment[] = [];
-    let imageCount = pendingFiles.filter((item) => item.kind === "image").length;
     let documentCount = pendingFiles.filter((item) => item.kind === "file").length;
     for (const file of selected) {
-      const isImage = ["image/png", "image/jpeg", "image/webp"].includes(file.type);
+      if (generation !== accountSyncGeneration.current) return;
       const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-      const isDocument = ["pdf", "txt"].includes(extension);
-      if (!isImage && !isDocument) {
-        setAttachmentError("Поддерживаются изображения PNG/JPEG/WebP и документы только PDF/TXT.");
+      const isDocument = SUPPORTED_FILE_EXTENSIONS.includes(extension);
+      if (!isDocument || !isSupportedFile(file.name, file.type)) {
+        setAttachmentError("Этот формат пока не поддерживается. Можно прикреплять документы, таблицы, презентации, текстовые файлы, код и ZIP-архивы.");
         continue;
       }
-      if (file.size > 4 * 1024 * 1024) {
-        setAttachmentError("Размер одного вложения не должен превышать 4 МиБ.");
+      const maxFileSize = extension === "apk" || extension === "exe" ? 100 * 1024 * 1024 : 4 * 1024 * 1024;
+      if (file.size > maxFileSize) {
+        setAttachmentError(`Размер ${file.name} превышает лимит ${extension === "apk" || extension === "exe" ? "100" : "4"} МиБ.`);
         continue;
       }
-      if (isImage && imageCount >= 4) {
-        setAttachmentError("К одному сообщению можно прикрепить не более четырёх изображений.");
-        continue;
-      }
-      if (isDocument && documentCount >= 2) {
-        setAttachmentError("К одному сообщению можно прикрепить не более двух документов.");
+      if (isDocument && documentCount >= 4) {
+        setAttachmentError("К одному сообщению можно прикрепить не более четырёх файлов.");
         continue;
       }
       const data = await new Promise<string>((resolve, reject) => {
@@ -520,13 +824,13 @@ export default function App() {
         reader.onerror = () => reject(new Error("Не удалось прочитать файл"));
         reader.readAsDataURL(file);
       }).catch(() => "");
+      if (generation !== accountSyncGeneration.current) return;
       if (!data) {
         setAttachmentError("Не удалось прочитать один из файлов.");
         continue;
       }
-      additions.push({ name: file.name, data, kind: isImage ? "image" : "file" });
-      if (isImage) imageCount += 1;
-      else documentCount += 1;
+      additions.push({ name: file.name, data, kind: "file" });
+      documentCount += 1;
     }
     setPendingFiles((current) => [...current, ...additions]);
     if (additions.length) setAttachmentError("");
@@ -547,6 +851,42 @@ export default function App() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Не удалось войти");
+      // Account-scoped data must come from the authenticated account, never from
+      // the previous anonymous visitor or another account on this browser.
+      if (accountMode) {
+        // A successful account switch invalidates requests from the prior session.
+        activeRequest.current?.abort();
+        historyWriteGeneration.current += 1;
+        accountSyncGeneration.current += 1;
+        if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
+        historyLoaded.current = false;
+        projectsLoaded.current = false;
+        projectsPersistent.current = false;
+        preferencesLoaded.current = false;
+        preferencesPersistent.current = false;
+        setConversations([]);
+        setProjects([]);
+        setSelectedProjectId(null);
+        setPinnedConversationIds([]);
+        setMessages([]);
+        setHistoryQuery("");
+        setConversationSearchQuery("");
+        setConversationSearchOpen(false);
+        setPendingFiles([]);
+        setDraft("");
+        setTemporaryChat(false);
+        setActiveConversationId(crypto.randomUUID());
+        setTheme("dark");
+        setSyncWarning("");
+        try {
+          localStorage.removeItem("deepai-conversations");
+          localStorage.removeItem("deepai-chat-history");
+          localStorage.removeItem("deepai-projects");
+          localStorage.removeItem("deepai-pinned-conversations");
+          localStorage.removeItem("deepai-active-conversation");
+          localStorage.removeItem("deepai-theme");
+        } catch { /* Local cache may be unavailable */ }
+      }
       setAuthenticated(true);
       setPassword("");
       setEmail("");
@@ -556,12 +896,25 @@ export default function App() {
   }
 
   async function deleteConversation(id: string) {
-    setConversations((current) => current.filter((item) => item.id !== id));
-    setPinnedConversationIds((current) => current.filter((item) => item !== id));
-    void fetch("/api/conversations/" + encodeURIComponent(id), { method: "DELETE" }).catch(() => undefined);
-    if (activeConversationId === id) {
-      setActiveConversationId(crypto.randomUUID());
-      setMessages([]);
+    const generation = accountSyncGeneration.current;
+    try {
+      const response = await fetch("/api/conversations/" + encodeURIComponent(id), { method: "DELETE" });
+      if (generation !== accountSyncGeneration.current) return;
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({})) as { error?: string };
+        throw new Error(data.error || "Не удалось удалить диалог с сервера");
+      }
+      setConversations((current) => current.filter((item) => item.id !== id));
+      setPinnedConversationIds((current) => current.filter((item) => item !== id));
+      if (activeConversationId === id) {
+        setActiveConversationId(crypto.randomUUID());
+        setMessages([]);
+      }
+      setSyncWarning("");
+    } catch (error) {
+      if (generation === accountSyncGeneration.current) {
+        setSyncWarning(error instanceof Error ? error.message : "Не удалось удалить диалог. Попробуйте ещё раз.");
+      }
     }
   }
 
@@ -630,32 +983,51 @@ export default function App() {
   }
 
   useEffect(() => {
+    // Account themes are persisted through /api/preferences, not shared local storage.
+    if (authChecking || accountMode) return;
     try { localStorage.setItem("deepai-theme", theme); } catch { /* Optional preference */ }
-  }, [theme]);
+  }, [authChecking, accountMode, theme]);
   useEffect(() => {
     if (authChecking || (authRequired && !authenticated)) return;
     let cancelled = false;
-    fetch("/api/preferences").then(async (response) => response.ok ? response.json() as Promise<{ theme?: string; persistent?: boolean }> : null)
-      .then((data) => {
-        if (cancelled || !data?.persistent) return;
+    const generation = accountSyncGeneration.current;
+    fetch("/api/preferences").then(async (response) => {
+      if (!response.ok) throw new Error("Не удалось загрузить настройки");
+      return response.json() as Promise<{ theme?: string; pinnedConversationIds?: string[]; persistent?: boolean }>;
+    }).then((data) => {
+      if (cancelled || generation !== accountSyncGeneration.current) return;
+      preferencesPersistent.current = data.persistent === true;
+      if (preferencesPersistent.current) {
         if (data.theme === "dark" || data.theme === "light") setTheme(data.theme);
-      })
-      .catch(() => undefined)
-      .finally(() => { if (!cancelled) preferencesLoaded.current = true; });
+        setPinnedConversationIds(Array.isArray(data.pinnedConversationIds) ? data.pinnedConversationIds.filter((id): id is string => typeof id === "string") : []);
+      }
+    }).catch(() => {
+      if (!cancelled && generation === accountSyncGeneration.current) setSyncWarning("Не удалось загрузить настройки с сервера. Используются настройки этого устройства.");
+    }).finally(() => {
+      if (!cancelled && generation === accountSyncGeneration.current) preferencesLoaded.current = true;
+    });
     return () => { cancelled = true; };
   }, [authChecking, authRequired, authenticated]);
 
   useEffect(() => {
-    if (!preferencesLoaded.current || (authRequired && !authenticated)) return;
+    if (!preferencesLoaded.current || !preferencesPersistent.current || (authRequired && !authenticated)) return;
+    const generation = accountSyncGeneration.current;
     const timer = setTimeout(() => {
+      if (generation !== accountSyncGeneration.current) return;
       void fetch("/api/preferences", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ theme })
-      }).catch(() => undefined);
+        body: JSON.stringify({ theme, pinnedConversationIds })
+      }).then((response) => {
+        if (!response.ok) throw new Error("Не удалось сохранить настройки");
+        if (generation !== accountSyncGeneration.current) return;
+        setSyncWarning((current) => current === "Не удалось синхронизировать настройки с сервером. Локальные настройки сохранены." ? "" : current);
+      }).catch(() => {
+        if (generation === accountSyncGeneration.current) setSyncWarning("Не удалось синхронизировать настройки с сервером. Локальные настройки сохранены.");
+      });
     }, 500);
     return () => clearTimeout(timer);
-  }, [theme, authRequired, authenticated]);
+  }, [theme, pinnedConversationIds, authRequired, authenticated]);
 
 
   function exportCurrentConversation() {
@@ -707,28 +1079,58 @@ export default function App() {
 
   async function importData(file: File | undefined) {
     if (!file) return;
+    if (accountMode && !historyLoaded.current) {
+      window.alert("Дождитесь завершения загрузки серверной истории, затем повторите импорт.");
+      if (importInputRef.current) importInputRef.current.value = "";
+      return;
+    }
+    const generation = accountSyncGeneration.current;
     if (file.size > 5 * 1024 * 1024) {
       window.alert("Файл импорта слишком большой. Максимальный размер — 5 МиБ.");
       return;
     }
+    let syncedConversations = 0;
+    let localImportApplied = false;
     try {
-      const parsed: unknown = JSON.parse(await file.text());
+      const fileText = await file.text();
+      if (generation !== accountSyncGeneration.current) return;
+      const parsed: unknown = JSON.parse(fileText);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Неверный формат файла");
       const data = parsed as Record<string, unknown>;
       if (data.schemaVersion !== undefined && data.schemaVersion !== 1) throw new Error("Версия файла DeepAi не поддерживается");
       if (!Array.isArray(data.conversations) || !Array.isArray(data.projects)) throw new Error("В файле не найдены диалоги и проекты");
-      const importedConversations = data.conversations.filter((item): item is Conversation =>
-        item !== null && typeof item === "object" &&
-        typeof item.id === "string" && item.id.length > 0 && item.id.length <= 128 &&
-        typeof item.title === "string" && item.title.length <= 200 &&
-        typeof item.updatedAt === "number" && Number.isFinite(item.updatedAt) &&
-        Array.isArray(item.messages) && item.messages.length <= 60 && item.messages.every(isImportMessage) && (item.projectId === undefined || item.projectId === null || (typeof item.projectId === "string" && item.projectId.length <= 128))
-      ).slice(0, 30);
+      // Keep imported identifiers and fields compatible with the server API schemas.
+      const isUuid = (value: unknown): value is string =>
+        typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+      let removedAttachments = 0;
+      let skippedMessages = 0;
+      const importedConversations = data.conversations.flatMap((item): Conversation[] => {
+        if (!item || typeof item !== "object" ||
+            !isUuid(item.id) ||
+            typeof item.title !== "string" || !item.title.trim() || item.title.length > 80 ||
+            typeof item.updatedAt !== "number" || !Number.isFinite(item.updatedAt) || item.updatedAt <= 0 ||
+            !Array.isArray(item.messages) || item.messages.length > 60 ||
+            (item.projectId !== undefined && item.projectId !== null && !isUuid(item.projectId))) return [];
+        const messages: Message[] = [];
+        for (const rawMessage of item.messages) {
+          const normalized = normalizeImportMessage(rawMessage);
+          if (!normalized) { skippedMessages++; continue; }
+          messages.push(normalized.message);
+          removedAttachments += normalized.removedAttachments;
+        }
+        return messages.length ? [{
+          id: item.id,
+          title: item.title.trim(),
+          updatedAt: item.updatedAt,
+          messages,
+          ...(item.projectId ? { projectId: item.projectId } : {})
+        }] : [];
+      }).slice(0, 30);
       const importedProjects = data.projects.filter((item): item is Project =>
         item !== null && typeof item === "object" &&
-        typeof item.id === "string" && item.id.length > 0 && item.id.length <= 128 &&
-        typeof item.name === "string" && item.name.trim().length > 0 && item.name.length <= 100 &&
-        typeof item.createdAt === "number" && Number.isFinite(item.createdAt)
+        isUuid(item.id) &&
+        typeof item.name === "string" && item.name.trim().length > 0 && item.name.trim().length <= 60 &&
+        typeof item.createdAt === "number" && Number.isSafeInteger(item.createdAt) && item.createdAt > 0
       ).slice(0, 100);
       if (data.conversations.length > 0 && importedConversations.length === 0) throw new Error("В файле нет корректных диалогов");
       if (data.projects.length > 0 && importedProjects.length === 0) throw new Error("В файле нет корректных проектов");
@@ -737,6 +1139,8 @@ export default function App() {
         for (const item of importedConversations) merged.set(item.id, item);
         return [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30);
       });
+      const importedActiveConversation = importedConversations.find((item) => item.id === activeConversationId);
+      if (importedActiveConversation) setMessages(importedActiveConversation.messages);
       setProjects((current) => {
         const merged = new Map(current.map((item) => [item.id, item]));
         for (const item of importedProjects) merged.set(item.id, item);
@@ -746,16 +1150,51 @@ export default function App() {
         const importedPins = data.pinnedConversationIds.filter((id): id is string => typeof id === "string" && importedConversations.some((item) => item.id === id));
         setPinnedConversationIds((current) => [...new Set([...current, ...importedPins])].slice(0, 30));
       }
+      localImportApplied = true;
+      let serverHistoryTemporary = false;
+      if (accountMode && historyLoaded.current) {
+        for (const conversation of importedConversations) {
+          if (generation !== accountSyncGeneration.current) return;
+          const response = await fetch(`/api/conversations/${encodeURIComponent(conversation.id)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: conversation.title,
+              projectId: conversation.projectId ?? null,
+              messages: conversation.messages
+            })
+          });
+          if (generation !== accountSyncGeneration.current) return;
+          if (!response.ok) throw new Error("Не удалось сохранить импортированную историю на сервере");
+          const result = await response.json() as { persistent?: boolean };
+          if (result.persistent === false) serverHistoryTemporary = true;
+          syncedConversations++;
+        }
+        if (serverHistoryTemporary) {
+          setSyncWarning("Импортированная история сохранена только во временном хранилище сервера. Постоянная база данных не подключена.");
+        } else if (syncedConversations) {
+          setSyncWarning("");
+        }
+      }
       const preferences = data.preferences;
       if (preferences && typeof preferences === "object" && !Array.isArray(preferences)) {
         const importedPreferences = preferences as Record<string, unknown>;
         const importedTheme = importedPreferences.theme;
         if (importedTheme === "dark" || importedTheme === "light") setTheme(importedTheme);
       }
-      window.alert("Импорт завершён. Диалогов: " + importedConversations.length + ", проектов: " + importedProjects.length + ". Совпадающие ID обновлены.");
+      const cleanupNotice = removedAttachments || skippedMessages
+        ? " Удалено неподдерживаемых вложений: " + removedAttachments + "; пропущено пустых или некорректных сообщений: " + skippedMessages + "."
+        : "";
+      const syncNotice = accountMode && importedConversations.length
+        ? " На сервер отправлено диалогов: " + syncedConversations + "."
+        : "";
+      window.alert("Импорт завершён. Диалогов: " + importedConversations.length + ", проектов: " + importedProjects.length + ". Совпадающие ID обновлены." + syncNotice + cleanupNotice);
       setSettingsOpen(false);
     } catch (error) {
-      window.alert(error instanceof Error ? "Не удалось импортировать данные: " + error.message : "Не удалось прочитать файл импорта.");
+      const message = error instanceof Error ? error.message : "Не удалось прочитать файл импорта.";
+      window.alert(localImportApplied
+        ? "Данные добавлены в интерфейс, но синхронизация остановилась после сохранения " + syncedConversations + " диалогов на сервере. " + message + " Проверьте историю перед повторным импортом."
+        : "Не удалось импортировать данные: " + message);
     } finally {
       if (importInputRef.current) importInputRef.current.value = "";
     }
@@ -779,41 +1218,124 @@ export default function App() {
   }
 
   async function logout() {
-    activeRequest.current?.abort();
+    const generation = accountSyncGeneration.current;
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (generation !== accountSyncGeneration.current) return;
       if (!response.ok) throw new Error("Не удалось завершить сеанс");
+      // Do not invalidate in-flight work until the server confirms logout.
+      historyWriteGeneration.current += 1;
+      accountSyncGeneration.current += 1;
+      activeRequest.current?.abort();
       if (accountMode) {
         if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
         historyLoaded.current = false;
         projectsLoaded.current = false;
+        projectsPersistent.current = false;
         preferencesLoaded.current = false;
+        preferencesPersistent.current = false;
         setConversations([]);
         setProjects([]);
+        setSelectedProjectId(null);
         setPinnedConversationIds([]);
         setMessages([]);
+        setHistoryQuery("");
+        setConversationSearchQuery("");
+        setConversationSearchOpen(false);
         setPendingFiles([]);
         setDraft("");
         setPassword("");
         setTemporaryChat(false);
         setActiveConversationId(crypto.randomUUID());
+        setTheme("dark");
         try {
           localStorage.removeItem("deepai-conversations");
           localStorage.removeItem("deepai-chat-history");
           localStorage.removeItem("deepai-projects");
           localStorage.removeItem("deepai-pinned-conversations");
           localStorage.removeItem("deepai-active-conversation");
+          localStorage.removeItem("deepai-theme");
         } catch { /* Local cache may be unavailable */ }
       }
       setAuthenticated(false);
       setAccountEmail("");
     } catch (error) {
-      setAttachmentError(error instanceof Error ? error.message : "Не удалось завершить сеанс. Проверьте подключение.");
+      if (generation === accountSyncGeneration.current) {
+        setAttachmentError(error instanceof Error ? error.message : "Не удалось завершить сеанс. Проверьте подключение.");
+      }
+    }
+  }
+
+  async function deleteAccount(event: FormEvent) {
+    event.preventDefault();
+    const generation = accountSyncGeneration.current;
+    if (!window.confirm("Удалить аккаунт DeepAi вместе со всей серверной историей, проектами и настройками? Это действие необратимо.")) return;
+    setAccountBusy(true);
+    setAccountMessage("");
+    try {
+      const response = await fetch("/api/auth/delete-account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: deleteAccountPassword })
+      });
+      const data = await response.json();
+      if (generation !== accountSyncGeneration.current) return;
+      if (!response.ok) throw new Error(data.error || "Не удалось удалить аккаунт");
+      setDeleteAccountPassword("");
+      setCurrentAccountPassword("");
+      setNewAccountPassword("");
+      // Account deletion already revoked the session on the server. Invalidate
+      // pending work immediately instead of making a second logout request.
+      historyWriteGeneration.current += 1;
+      accountSyncGeneration.current += 1;
+      activeRequest.current?.abort();
+      if (historySaveTimer.current) clearTimeout(historySaveTimer.current);
+      setSettingsOpen(false);
+      // Keep the UI signed out even if local cleanup encounters an issue.
+      setAuthenticated(false);
+      setAccountEmail("");
+      setConversations([]);
+      setProjects([]);
+      setSelectedProjectId(null);
+      setPinnedConversationIds([]);
+      setMessages([]);
+      setHistoryQuery("");
+      setConversationSearchQuery("");
+      setConversationSearchOpen(false);
+      setPendingFiles([]);
+      setDraft("");
+      setActiveConversationId(crypto.randomUUID());
+      setTheme("dark");
+      historyLoaded.current = false;
+      projectsLoaded.current = false;
+      projectsPersistent.current = false;
+      preferencesLoaded.current = false;
+      preferencesPersistent.current = false;
+      try {
+        localStorage.removeItem("deepai-conversations");
+        localStorage.removeItem("deepai-chat-history");
+        localStorage.removeItem("deepai-projects");
+        localStorage.removeItem("deepai-pinned-conversations");
+        localStorage.removeItem("deepai-active-conversation");
+        localStorage.removeItem("deepai-theme");
+      } catch { /* Local cache may be unavailable */ }
+      window.alert("Аккаунт и его серверные данные удалены.");
+    } catch (error) {
+      if (generation === accountSyncGeneration.current) {
+        setAccountMessage(error instanceof Error ? error.message : "Ошибка удаления аккаунта");
+      }
+    } finally {
+      if (generation === accountSyncGeneration.current) setAccountBusy(false);
     }
   }
 
   async function changeAccountPassword(event: FormEvent) {
     event.preventDefault();
+    const generation = accountSyncGeneration.current;
+    if (newAccountPassword !== confirmNewAccountPassword) {
+      setAccountMessage("Новый пароль и подтверждение не совпадают.");
+      return;
+    }
     setAccountBusy(true);
     setAccountMessage("");
     try {
@@ -823,29 +1345,36 @@ export default function App() {
         body: JSON.stringify({ currentPassword: currentAccountPassword, newPassword: newAccountPassword })
       });
       const data = await response.json();
+      if (generation !== accountSyncGeneration.current) return;
       if (!response.ok) throw new Error(data.error || "Не удалось изменить пароль");
       setCurrentAccountPassword("");
       setNewAccountPassword("");
+      setConfirmNewAccountPassword("");
       setAccountMessage("Пароль успешно изменён.");
     } catch (error) {
-      setAccountMessage(error instanceof Error ? error.message : "Ошибка изменения пароля");
+      if (generation === accountSyncGeneration.current) {
+        setAccountMessage(error instanceof Error ? error.message : "Ошибка изменения пароля");
+      }
     } finally {
-      setAccountBusy(false);
+      if (generation === accountSyncGeneration.current) setAccountBusy(false);
     }
   }
 
   async function copyMessage(content: string) {
+    const generation = accountSyncGeneration.current;
     try {
       await navigator.clipboard.writeText(content);
+      if (generation !== accountSyncGeneration.current) return;
       setCopiedMessage(content);
       window.setTimeout(() => setCopiedMessage((current) => current === content ? "" : current), 1800);
     } catch {
-      setAttachmentError("Не удалось скопировать ответ. Проверьте разрешение буфера обмена.");
+      if (generation === accountSyncGeneration.current) setAttachmentError("Не удалось скопировать ответ. Проверьте разрешение буфера обмена.");
     }
   }
 
   async function generateImage(event: FormEvent) {
     event.preventDefault();
+    const generation = accountSyncGeneration.current;
     const prompt = imagePrompt.trim();
     if (!prompt || imageBusy) return;
     setImageBusy(true);
@@ -857,33 +1386,29 @@ export default function App() {
         headers: { "Content-Type": "application/json", "Accept": "application/json" },
         body: JSON.stringify({ prompt })
       });
-      const data = await response.json().catch(() => ({})) as { image?: unknown; error?: unknown };
+      const data = await response.json().catch(() => ({})) as { image?: unknown; error?: unknown; retryAfterSeconds?: unknown };
+      if (generation !== accountSyncGeneration.current) return;
       if (!response.ok) {
         const message = typeof data.error === "string" ? data.error : "Не удалось создать изображение";
-        if (response.status === 429) throw new Error("Лимит генерации достигнут. Подождите несколько минут и попробуйте снова.");
+        if (response.status === 429) {
+          const bodyRetry = typeof data.retryAfterSeconds === "number" ? data.retryAfterSeconds : 0;
+          const headerRetry = Number(response.headers.get("Retry-After")) || 0;
+          const retryAfter = Math.max(0, Math.ceil(bodyRetry || headerRetry));
+          if (retryAfter > 0) setImageRetryAfter(retryAfter);
+        }
         if (response.status === 401) setAuthenticated(false);
         throw new Error(message);
       }
-      if (typeof data.image !== "string" || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(data.image)) {
+      if (typeof data.image !== "string" || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data.image)) {
         throw new Error("Сервис вернул изображение в неподдерживаемом формате");
       }
+      setImageRetryAfter(0);
       setGeneratedImage(data.image);
     } catch (error) {
-      setImageError(error instanceof Error ? error.message : "Ошибка генерации");
+      if (generation === accountSyncGeneration.current) setImageError(error instanceof Error ? error.message : "Ошибка генерации");
     } finally {
-      setImageBusy(false);
+      if (generation === accountSyncGeneration.current) setImageBusy(false);
     }
-  }
-
-  function addGeneratedImageToChat() {
-    if (!generatedImage) return;
-    if (pendingFiles.filter((item) => item.kind === "image").length >= 4) {
-      setImageError("В одном сообщении можно отправить не более четырёх изображений. Удалите одно из вложений и повторите.");
-      return;
-    }
-    setPendingFiles((current) => [...current, { name: "deepai-generated.png", data: generatedImage, kind: "image" }]);
-    setImageDialogOpen(false);
-    setImageError("");
   }
 
   function navigateConversationSearch(direction: number) {
@@ -942,10 +1467,10 @@ export default function App() {
         })}
         {visibleConversations.length === 0 && <div className="history-empty">{historyQuery ? "Ничего не найдено" : "Пока нет диалогов"}</div>}
       </div>
-      <div className="side-bottom"><div className="model-chip"><span className="pulse" /> Astra 6.3</div><div className="side-caption">Ваш интеллектуальный помощник</div><button className="settings-open" type="button" onClick={() => setSettingsOpen(true)}><User size={14}/> Настройки</button></div>
+      <div className="side-bottom"><div className="model-chip"><span className="pulse" /> Qwen</div><div className="side-caption">Ваш интеллектуальный помощник</div><button className="settings-open" type="button" onClick={() => setSettingsOpen(true)}><User size={14}/> Настройки</button></div>
     </aside>
     <section className="workspace">
-      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} aria-expanded={menuOpen} aria-controls="deepai-sidebar" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span><span>Astra 6.3</span><span className="model-label">ИИ-ассистент</span></div><div className="topbar-actions"><button className="export-chat" type="button" onClick={() => { setConversationSearchOpen((value) => !value); setConversationSearchQuery(""); }} disabled={!messages.length} title="Поиск в текущем диалоге" aria-label="Поиск в текущем диалоге"><Search size={14}/> Найти</button><button className="export-chat" type="button" onClick={exportCurrentConversation} disabled={!messages.length} title="Скачать текущий диалог в Markdown"><Download size={14}/> Экспорт</button><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "API-ключ настроен"}</>}</div></div>{authRequired && <button className="logout" onClick={() => void logout()}>Выйти</button>}</header>
+      <header className="topbar"><button className="mobile-menu" aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"} aria-expanded={menuOpen} aria-controls="deepai-sidebar" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button><div className="top-model"><span className="tiny-orb"><Sparkles size={13} /></span><span>Qwen</span><span className="model-label">ИИ-ассистент</span></div><div className="topbar-actions"><button className="export-chat" type="button" onClick={() => { setConversationSearchOpen((value) => !value); setConversationSearchQuery(""); }} disabled={!messages.length} title="Поиск в текущем диалоге" aria-label="Поиск в текущем диалоге"><Search size={14}/> Найти</button><button className="export-chat" type="button" onClick={exportCurrentConversation} disabled={!messages.length} title="Скачать текущий диалог в Markdown"><Download size={14}/> Экспорт</button><div className="connection">{status === "offline" ? <><WifiOff size={14}/> Нет связи</> : status === "needs-key" ? <><WifiOff size={14}/> Нужен API-ключ</> : <><Wifi size={14}/> {status === "checking" ? "Проверка" : "API-ключ настроен"}</>}</div></div>{authRequired && <button className="logout" onClick={() => void logout()}>Выйти</button>}</header>
       {conversationSearchOpen && <div className="conversation-search-bar"><Search size={15}/><input ref={conversationSearchRef} autoFocus value={conversationSearchQuery} onChange={(event) => setConversationSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); navigateConversationSearch(event.shiftKey ? -1 : 1); } if (event.key === "Escape") setConversationSearchOpen(false); }} placeholder="Найти в текущем диалоге" aria-label="Поиск в текущем диалоге"/><span className="conversation-search-count">{conversationMatches.length ? `${Math.max(0, conversationMatches.indexOf(conversationSearchIndex) + 1)}/${conversationMatches.length}` : "0/0"}</span><button type="button" onClick={() => navigateConversationSearch(-1)} disabled={!conversationMatches.length} aria-label="Предыдущее совпадение">↑</button><button type="button" onClick={() => navigateConversationSearch(1)} disabled={!conversationMatches.length} aria-label="Следующее совпадение">↓</button><button type="button" onClick={() => setConversationSearchOpen(false)} aria-label="Закрыть поиск"><X size={14}/></button></div>}
       {menuOpen && <button className="menu-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
       <div className="conversation" onScroll={(event) => { const element = event.currentTarget; const nearLatest = element.scrollHeight - element.scrollTop - element.clientHeight < 140; shouldAutoScroll.current = nearLatest; setShowLatestButton(!nearLatest && messages.length > 3); }}>
@@ -953,30 +1478,30 @@ export default function App() {
           <div className="hero-orb"><span className="hero-glyph" aria-hidden="true" /></div>
           <h1 className="welcome-title">привет! что делаем?</h1>
           <div className="suggestions">{suggestions.map((item) => <button key={item} onClick={() => void send(item)}>{item}<span>↗</span></button>)}</div>
-        </div> : <div className="messages" role="log" aria-live="polite" aria-relevant="additions text">{messages.map((message, index) => <article ref={(element) => { if (element) messageRefs.current.set(index, element); else messageRefs.current.delete(index); }} className={`message ${message.role} ${conversationSearchIndex === index ? "search-active" : conversationMatches.includes(index) ? "search-match" : ""}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div>{message.files?.map((file) => <div className="message-attachment" key={file.filename}><FileText size={14}/><span>{file.filename}</span></div>)}{message.images?.map((src, imageIndex) => <img className="message-image" key={imageIndex} src={src} alt="Прикреплённое изображение" />)}<div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>{message.content && <div className="message-actions">{message.role === "assistant" && <button type="button" onClick={() => void copyMessage(message.content)} title="Скопировать ответ">{copiedMessage === message.content ? <Check size={13}/> : <Copy size={13}/>} {copiedMessage === message.content ? "Скопировано" : "Копировать"}</button>}{message.role === "user" && <button type="button" disabled={busy} onClick={() => editUserMessage(index)}><Pencil size={13}/> Изменить</button>}<button type="button" disabled={busy} onClick={() => branchFromMessage(index)}><GitBranch size={13}/> Создать ветку</button>{message.role === "assistant" && !busy && <button type="button" onClick={() => regenerateAssistant(index)} title="Повторить ответ и удалить последующие сообщения"><RefreshCw size={13}/> Повторить</button>}</div>}</div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
+        </div> : <div className="messages" role="log" aria-live="polite" aria-relevant="additions text">{messages.map((message, index) => <article ref={(element) => { if (element) messageRefs.current.set(index, element); else messageRefs.current.delete(index); }} className={`message ${message.role} ${conversationSearchIndex === index ? "search-active" : conversationMatches.includes(index) ? "search-match" : ""}`} key={index}><div className="avatar">{message.role === "assistant" ? <Bot size={18}/> : <User size={18}/>}</div><div className="bubble"><div className="speaker">{message.role === "assistant" ? "DeepAi" : "Вы"}</div>{message.role === "assistant" && message.thinkingMode && <details className="thinking-panel" open={busy && index === messages.length - 1}><summary><BrainCircuit size={14}/> Размышление <span>{busy && index === messages.length - 1 ? "Анализирую запрос…" : "Глубокий анализ выполнен"}</span></summary><p>{message.reasoningSummary || "Модель выполняет более глубокий анализ задачи. Краткое объяснение подхода появится здесь, а ниже будет итоговый ответ."}</p></details>}{message.files?.map((file) => <div className="message-attachment" key={file.filename}><FileText size={14}/><span>{file.filename}</span></div>)}{message.images?.map((src, imageIndex) => <img className="message-image" key={imageIndex} src={src} alt="Прикреплённое изображение" />)}<div className="message-text"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>{message.content && <div className="message-actions">{message.role === "assistant" && <button type="button" onClick={() => void copyMessage(message.content)} title="Скопировать ответ">{copiedMessage === message.content ? <Check size={13}/> : <Copy size={13}/>} {copiedMessage === message.content ? "Скопировано" : "Копировать"}</button>}{message.role === "user" && <button type="button" disabled={busy} onClick={() => editUserMessage(index)}><Pencil size={13}/> Изменить</button>}<button type="button" disabled={busy} onClick={() => branchFromMessage(index)}><GitBranch size={13}/> Создать ветку</button>{message.role === "assistant" && !busy && <button type="button" onClick={() => regenerateAssistant(index)} title="Повторить ответ и удалить последующие сообщения"><RefreshCw size={13}/> Повторить</button>}</div>}</div></article>)}{busy && <article className="message assistant"><div className="avatar"><Bot size={18}/></div><div className="bubble"><div className="speaker">DeepAi</div><div className="typing"><i/><i/><i/></div></div></article>}<div ref={endRef}/></div>}
       </div>
       {showLatestButton && <button className="scroll-latest" type="button" onClick={() => { shouldAutoScroll.current = true; setShowLatestButton(false); endRef.current?.scrollIntoView({ behavior: "smooth" }); }}><span className="scroll-latest-icon" aria-hidden="true">↓</span> К последнему сообщению</button>}
-      <footer className={`composer-wrap ${draggingFiles ? "dragging-files" : ""}`} onDragEnter={(event: DragEvent<HTMLElement>) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDraggingFiles(true); } }} onDragOver={(event: DragEvent<HTMLElement>) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDragLeave={(event: DragEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingFiles(false); }} onDrop={(event: DragEvent<HTMLElement>) => { event.preventDefault(); setDraggingFiles(false); void attachFiles(event.dataTransfer.files); }}>{draggingFiles && <div className="drop-overlay" aria-live="polite"><Paperclip size={22}/><strong>Отпустите файлы, чтобы прикрепить</strong><span>Изображения PNG/JPEG/WebP · документы PDF/TXT</span></div>}{(toolCapabilities.webSearch || toolCapabilities.codeInterpreter) && <div className="tool-toggles" aria-label="Инструменты для этого запроса">{toolCapabilities.webSearch && <button type="button" className={webSearchEnabled ? "active" : ""} aria-pressed={webSearchEnabled} onClick={() => setWebSearchEnabled((value) => !value)} disabled={busy}><Globe size={14}/> Поиск в интернете</button>}{toolCapabilities.codeInterpreter && <button type="button" className={codeInterpreterEnabled ? "active" : ""} aria-pressed={codeInterpreterEnabled} onClick={() => setCodeInterpreterEnabled((value) => !value)} disabled={busy}><Code2 size={14}/> Анализ кода</button>}</div>}{attachmentError && <div className="attachment-error">{attachmentError}</div>}{pendingFiles.length > 0 && <div className="attachment-tray">{pendingFiles.map((file, index) => <div className="attachment-chip" key={file.name + index} title={file.name}>{file.kind === "image" ? <img className="attachment-thumb" src={file.data} alt=""/> : <FileText size={15}/>}<span>{file.name}</span><button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Удалить вложение ${file.name}`}>×</button></div>)}</div>}<form className="composer" onSubmit={submit}><input ref={fileInputRef} className="file-input" type="file" multiple accept=".pdf,.txt,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/pdf,text/plain" onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /><button className="attach-button" type="button" onClick={() => { setImageDialogOpen(true); setImageError(""); }} aria-label="Создать изображение" title="Создать изображение"><Sparkles size={17}/></button><button className="attach-button" type="button" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файлы"><Paperclip size={18}/></button><textarea ref={composerInputRef} aria-label="Сообщение для DeepAi" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim() && pendingFiles.length === 0} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · вход: {usage.inputTokens.toLocaleString("ru-RU")} токенов · выход: {usage.outputTokens.toLocaleString("ru-RU")} токенов</div>}</footer>
+      <footer className={`composer-wrap ${draggingFiles ? "dragging-files" : ""}`} onDragEnter={(event: DragEvent<HTMLElement>) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDraggingFiles(true); } }} onDragOver={(event: DragEvent<HTMLElement>) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDragLeave={(event: DragEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingFiles(false); }} onDrop={(event: DragEvent<HTMLElement>) => { event.preventDefault(); setDraggingFiles(false); void attachFiles(event.dataTransfer.files); }}>{draggingFiles && <div className="drop-overlay" aria-live="polite"><Paperclip size={22}/><strong>Отпустите файлы, чтобы прикрепить</strong><span>Документы, таблицы, презентации, код и архивы</span></div>}<div className="tool-toggles" aria-label="Инструменты для этого запроса">{toolCapabilities.webSearch && <button type="button" className={webSearchEnabled ? "active" : ""} aria-pressed={webSearchEnabled} onClick={() => setWebSearchEnabled((value) => !value)} disabled={busy}><Globe size={14}/> Поиск в интернете</button>}{toolCapabilities.codeInterpreter && <button type="button" className={codeInterpreterEnabled ? "active" : ""} aria-pressed={codeInterpreterEnabled} onClick={() => setCodeInterpreterEnabled((value) => !value)} disabled={busy}><Code2 size={14}/> Анализ кода</button>}<button type="button" className={thinkingModeEnabled ? "active" : ""} aria-pressed={thinkingModeEnabled} onClick={() => setThinkingModeEnabled((value) => !value)} disabled={busy} title="Более глубокий анализ; ответ может быть медленнее и расходовать больше токенов"><BrainCircuit size={14}/> Размышление</button></div>{attachmentError && <div className="attachment-error">{attachmentError}</div>}{pendingFiles.length > 0 && <div className="attachment-tray">{pendingFiles.map((file, index) => <div className="attachment-chip" key={file.name + index} title={file.name}>{file.kind === "image" ? <img className="attachment-thumb" src={file.data} alt=""/> : <FileText size={15}/>}<span>{file.name}</span><button type="button" onClick={() => setPendingFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Удалить вложение ${file.name}`}>×</button></div>)}</div>}<form className="composer" onSubmit={submit}><input ref={fileInputRef} className="file-input" type="file" multiple accept=".pdf,.txt,.rtf,.doc,.xls,.ppt,.docx,.docm,.dotx,.dotm,.xlsx,.xlsm,.xltx,.xltm,.pptx,.pptm,.potx,.potm,.ppsx,.ppsm,.odt,.ods,.odp,.png,.jpg,.jpeg,.webp,.bmp,.gif,.tif,.tiff,.csv,.tsv,.md,.json,.xml,.html,.htm,.yaml,.yml,.zip,.py,.js,.jsx,.ts,.tsx,.css,.sql,.java,.c,.h,.cpp,.hpp,.go,.rs,.sh,.toml,.ini,.log,.env,.properties,.bat,.ps1,.php,.rb,.swift,.kt,.cs,.r,.tex,.vue,.svelte,.ipynb,.apk,.exe" onChange={(event) => { void attachFiles(event.target.files); event.currentTarget.value = ""; }} /><button className="attach-button" type="button" onClick={() => { setImageDialogOpen(true); setImageError(""); }} aria-label="Создать изображение" title="Создать изображение"><Sparkles size={17}/></button><button className="attach-button" type="button" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файлы"><Paperclip size={18}/></button><textarea ref={composerInputRef} aria-label="Сообщение для DeepAi" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="Спросите о чём угодно..." maxLength={20000} rows={1} />{busy ? <button className="send stop" type="button" onClick={stopGeneration} aria-label="Остановить генерацию"><Square size={16}/></button> : <button className="send" disabled={!draft.trim() && pendingFiles.length === 0} aria-label="Отправить"><Send size={18}/></button>}</form><div className="disclaimer">DeepAi может ошибаться. Проверяйте важную информацию.</div>{syncWarning && <div className="usage-note" role="status">{syncWarning}</div>}{usage && <div className="usage-note">За UTC-день: {usage.requests}/{usage.limits.perDay} запросов · подтверждённые токены: вход {usage.inputTokens.toLocaleString("ru-RU")}, выход {usage.outputTokens.toLocaleString("ru-RU")}{(usage.providerUsage?.unavailableRequests ?? 0) > 0 && ` · статистика токенов отсутствует для ${usage.providerUsage?.unavailableRequests} запросов`}{usage.providerUsage && usage.providerUsage.reportedRequests > 0 && ` · подтверждено запросов с учётом токенов: ${usage.providerUsage.reportedRequests}`}</div>}</footer>
     </section>
     {imageDialogOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !imageBusy) setImageDialogOpen(false); }}>
       <section ref={imageDialogRef} tabIndex={-1} className="admin-dialog image-dialog" role="dialog" aria-modal="true" aria-labelledby="image-title">
         <div className="admin-dialog-head"><div><div className="admin-kicker">DEEPAI IMAGE</div><h2 id="image-title">Генератор изображений</h2></div><button className="admin-close" type="button" onClick={() => setImageDialogOpen(false)} disabled={imageBusy} aria-label="Закрыть">×</button></div>
         <form className="image-generator-form" onSubmit={(event) => void generateImage(event)}>
+          <p className="image-footnote">Cloudflare Workers AI · FLUX.2 Klein 4B. Можно описывать изображение обычными словами на русском — DeepAi автоматически переведёт описание на английский перед генерацией. Бесплатная дневная квота Cloudflare; скорость зависит от загрузки сервиса.</p>
           <label htmlFor="image-prompt">Опишите изображение</label>
-          <textarea id="image-prompt" value={imagePrompt} onChange={(event) => setImagePrompt(event.target.value)} maxLength={4000} rows={4} placeholder="Например: футуристический город ночью, кинематографичный свет…" required disabled={imageBusy}/>
-          <div className="image-prompt-meta"><span>Чем точнее описание, тем лучше результат</span><span>{imagePrompt.length}/4000</span></div>
-          <button type="submit" disabled={!imagePrompt.trim() || imageBusy}>{imageBusy ? "Создаём изображение…" : generatedImage ? "Создать ещё раз" : "Сгенерировать"}</button>
+          <textarea id="image-prompt" value={imagePrompt} onChange={(event) => setImagePrompt(event.target.value)} maxLength={2048} rows={4} placeholder="Например: футуристический город ночью, кинематографичный свет, высокая детализация" required/>
+          <div className="image-prompt-meta"><span>Чем точнее описание, тем лучше результат</span><span>{imagePrompt.length}/2048</span></div>
+          <button type="submit" disabled={imageBusy || imageRetryAfter > 0 || !imagePrompt.trim()}>{imageBusy ? "Создаём…" : imageRetryAfter > 0 ? `Повторить через ${imageRetryAfter} сек.` : "Создать изображение"}</button>
         </form>
         {imageError && <p className="image-error" role="alert">{imageError}</p>}
         {imageBusy && <div className="image-loading" role="status" aria-live="polite"><span className="image-loading-indicator"/>Создаём изображение. Обычно это занимает некоторое время…</div>}
         {generatedImage && <div className="generated-image-result">
           <img src={generatedImage} alt="Созданное изображение"/>
           <div className="generated-image-actions">
-            <a href={generatedImage} download="deepai-image.png"><Download size={15}/> Сохранить PNG</a>
-            <button type="button" onClick={addGeneratedImageToChat}><Paperclip size={15}/> Добавить в чат</button>
+            <a href={generatedImage} download={generatedImage.startsWith("data:image/jpeg") ? "deepai-image.jpg" : generatedImage.startsWith("data:image/webp") ? "deepai-image.webp" : "deepai-image.png"}><Download size={15}/> Сохранить изображение</a>
           </div>
         </div>}
-        <p className="image-footnote">Изображение создаётся отдельным сервисом генерации. Для работы необходим серверный ключ и доступ к модели изображений.</p>
+        <p className="image-footnote">Модель генерации: FLUX.2 Klein 4B · Cloudflare Workers AI. Русские описания переводятся автоматически.</p>
       </section>
     </div>}
     {settingsOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
@@ -984,8 +1509,8 @@ export default function App() {
         <div className="admin-dialog-head"><div><div className="admin-kicker">ПЕРСОНАЛИЗАЦИЯ</div><h2 id="settings-title">Настройки DeepAi</h2></div><button className="admin-close" onClick={() => setSettingsOpen(false)} aria-label="Закрыть">×</button></div>
         <div className="settings-section"><h3>Внешний вид</h3><p>Обе темы сохраняют монохромный стиль DeepAi.</p><div className="settings-choice"><button type="button" className={theme === "dark" ? "selected" : ""} onClick={() => setTheme("dark")}>Тёмная тема</button><button type="button" className={theme === "light" ? "selected" : ""} onClick={() => setTheme("light")}>Светлая тема</button></div></div>
         <div className="settings-section"><h3>Данные и приватность</h3><p>Экспортируйте резервную копию диалогов, проектов, закреплений и темы в JSON или восстановите её на этом устройстве.</p><button className="settings-action" type="button" onClick={exportData}>Экспортировать мои данные</button><input ref={importInputRef} className="file-input" type="file" accept="application/json,.json" onChange={(event) => { void importData(event.target.files?.[0]); }} /><button className="settings-action" type="button" onClick={() => importInputRef.current?.click()}>Импортировать резервную копию JSON</button><p className="settings-warning">Импорт объединяет данные по ID и может заменить совпадающие диалоги или проекты. Очистка удаляет локальную копию истории и проектов на этом устройстве. Серверные данные аккаунта не удаляются.</p><button className="settings-danger" type="button" onClick={clearLocalHistory}>Очистить локальные данные</button></div>
-        <div className="settings-section"><h3>Аккаунт</h3>{accountMode ? <><div className="settings-readonly">Электронная почта: {accountEmail || "Загрузка…"}</div><form className="account-password-form" onSubmit={changeAccountPassword}><label htmlFor="account-current-password">Текущий пароль</label><input id="account-current-password" type="password" autoComplete="current-password" minLength={10} maxLength={256} value={currentAccountPassword} onChange={(event) => setCurrentAccountPassword(event.target.value)} required /><label htmlFor="account-new-password">Новый пароль</label><input id="account-new-password" type="password" autoComplete="new-password" minLength={10} maxLength={256} value={newAccountPassword} onChange={(event) => setNewAccountPassword(event.target.value)} required /><button className="settings-action" type="submit" disabled={accountBusy || !currentAccountPassword || newAccountPassword.length < 10}>{accountBusy ? "Сохранение…" : "Изменить пароль"}</button>{accountMessage && <p className="settings-warning" role="status">{accountMessage}</p>}</form></> : <p>Используется общий пароль доступа, заданный владельцем сервиса.</p>}</div>
-        <div className="settings-section"><h3>Модель ИИ</h3><p>DeepAi работает только на Astra 6.3. Выбор других моделей отключён.</p><div className="settings-readonly">Активная модель: Astra 6.3 ({status === "ready" ? "API-ключ настроен" : status === "needs-key" ? "требуется API-ключ" : "проверка подключения"})</div></div>
+        <div className="settings-section"><h3>Аккаунт</h3>{accountMode ? <><div className="settings-readonly">Электронная почта: {accountEmail || "Загрузка…"}</div><form className="account-password-form" onSubmit={changeAccountPassword}><label htmlFor="account-current-password">Текущий пароль</label><input id="account-current-password" type="password" autoComplete="current-password" minLength={10} maxLength={256} value={currentAccountPassword} onChange={(event) => setCurrentAccountPassword(event.target.value)} required /><label htmlFor="account-new-password">Новый пароль</label><input id="account-new-password" type="password" autoComplete="new-password" minLength={10} maxLength={256} value={newAccountPassword} onChange={(event) => setNewAccountPassword(event.target.value)} required /><label htmlFor="account-confirm-new-password">Повторите новый пароль</label><input id="account-confirm-new-password" type="password" autoComplete="new-password" minLength={10} maxLength={256} value={confirmNewAccountPassword} onChange={(event) => setConfirmNewAccountPassword(event.target.value)} required />{confirmNewAccountPassword && newAccountPassword !== confirmNewAccountPassword && <p className="settings-warning" role="status">Пароли не совпадают.</p>}<button className="settings-action" type="submit" disabled={accountBusy || !currentAccountPassword || newAccountPassword.length < 10 || !confirmNewAccountPassword || newAccountPassword !== confirmNewAccountPassword}>{accountBusy ? "Сохранение…" : "Изменить пароль"}</button></form><form className="account-password-form" onSubmit={deleteAccount}><label htmlFor="delete-account-password">Подтвердите пароль для удаления аккаунта</label><input id="delete-account-password" type="password" autoComplete="current-password" maxLength={256} value={deleteAccountPassword} onChange={(event) => setDeleteAccountPassword(event.target.value)} required /><p className="settings-warning">Удалит аккаунт, серверную историю диалогов, проекты и настройки. Восстановить их будет нельзя.</p><button className="settings-danger" type="submit" disabled={accountBusy || !deleteAccountPassword}>{accountBusy ? "Обработка…" : "Удалить аккаунт и все серверные данные"}</button></form>{accountMessage && <p className="settings-warning" role="status" aria-live="polite">{accountMessage}</p>}</> : <p>Используется общий пароль доступа, заданный владельцем сервиса.</p>}</div>
+        <div className="settings-section"><h3>Модель ИИ</h3><p>DeepAi работает только на Qwen. Выбор других моделей отключён.</p><div className="settings-readonly">Активная модель: Qwen ({status === "ready" ? "API-ключ настроен" : status === "needs-key" ? "требуется API-ключ" : "проверка подключения"})</div></div>
       </section>
     </div>}
     {adminDialogOpen && <div className="admin-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAdminDialogOpen(false); }}>
@@ -994,7 +1519,7 @@ export default function App() {
         {adminOverview ? <>
           <div className="admin-status-line"><span className="admin-status-dot" /> Административная сессия активна · 30 минут</div>
           <div className="admin-grid">
-            <div className="admin-stat"><span>Модель</span><strong>Astra 6.3</strong></div>
+            <div className="admin-stat"><span>Модель</span><strong>Qwen</strong></div>
             <div className="admin-stat"><span>API</span><strong>{adminOverview.service.apiConfigured ? "Ключ задан" : "Не настроен"}</strong></div>
             <div className="admin-stat"><span>База данных</span><strong>{adminOverview.service.databaseConfigured ? "Подключена" : "Не подключена"}</strong></div>
             <div className="admin-stat"><span>Запросов в минуту</span><strong>{adminOverview.limits.requestsPerMinute}</strong></div>

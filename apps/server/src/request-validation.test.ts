@@ -2,91 +2,121 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chatSchema, imageGenerationSchema, messageSchema } from "./request-validation.js";
 
-const image = "data:image/png;base64,AAAA";
 const pdf = "data:application/pdf;base64,AAAA";
-const audio = "data:audio/mpeg;base64,AAAA";
-const pcm = "data:audio/pcm;base64,AAAA";
-const video = { filename: "clip.mp4", data: "data:video/mp4;base64,AAAA" };
+const txt = "data:text/plain;base64,AAAA";
+const json = "data:application/json;base64,e30=";
+const csv = "data:text/csv;base64,YQ==";
+const md = "data:text/markdown;base64,SGVsbG8=";
+const js = "data:text/javascript;base64,YQ==";
 
-test("accepts text-only and supported multimodal user messages", () => {
+test("accepts text-only and common document, spreadsheet, data and code attachments", () => {
   assert.equal(messageSchema.safeParse({ role: "user", content: "Hello" }).success, true);
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", images: [image] }).success, true);
   assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "report.pdf", data: pdf }] }).success, true);
   assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "документ.pdf", data: pdf }] }).success, true);
-  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "notes.txt", data: "data:text/plain;base64,AAAA" }] }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "notes.txt", data: txt }] }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "notes.json", data: json }] }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "table.csv", data: csv }] }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "readme.md", data: md }] }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "script.js", data: js }] }).success, true);
+  const office = [
+    ["report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ["book.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    ["slides.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    ["text.odt", "application/vnd.oasis.opendocument.text"],
+    ["sheet.ods", "application/vnd.oasis.opendocument.spreadsheet"],
+    ["deck.odp", "application/vnd.oasis.opendocument.presentation"]
+  ];
+  for (const [filename, mime] of office) {
+    assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename, data: `data:${mime};base64,AAAA` }] }).success, true, filename);
+  }
+  const modernOffice = [
+    ["report.docm", "application/vnd.ms-word.document.macroEnabled.12"],
+    ["template.dotx", "application/vnd.openxmlformats-officedocument.wordprocessingml.template"],
+    ["template.dotm", "application/vnd.ms-word.template.macroEnabled.12"],
+    ["book.xlsm", "application/vnd.ms-excel.sheet.macroEnabled.12"],
+    ["template.xltx", "application/vnd.openxmlformats-officedocument.spreadsheetml.template"],
+    ["template.xltm", "application/vnd.ms-excel.template.macroEnabled.12"],
+    ["slides.pptm", "application/vnd.ms-powerpoint.presentation.macroEnabled.12"],
+    ["template.potx", "application/vnd.openxmlformats-officedocument.presentationml.template"],
+    ["template.potm", "application/vnd.ms-powerpoint.template.macroEnabled.12"],
+    ["show.ppsx", "application/vnd.openxmlformats-officedocument.presentationml.slideshow"],
+    ["show.ppsm", "application/vnd.ms-powerpoint.slideshow.macroEnabled.12"]
+  ];
+  for (const [filename, mime] of modernOffice) {
+    assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename, data: `data:${mime};base64,AAAA` }] }).success, true, filename);
+  }
+});
+
+test("rejects images, audio, and video because they are not supported by this Qwen-only build", () => {
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", images: ["data:image/png;base64,AAAA"] }).success, false);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: "data:audio/mpeg;base64,AAAA" } }).success, false);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "", video: { filename: "clip.mp4", data: "data:video/mp4;base64,AAAA" } }).success, false);
+});
+
+test("rejects invalid file names, MIME mismatches, and unsupported file types", () => {
   assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "../report.pdf", data: pdf }] }).success, false);
-  const encodedAudio = messageSchema.safeParse({ role: "user", content: "", audio: { data: audio } });
-  assert.equal(encodedAudio.success, true, JSON.stringify(encodedAudio));
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: pcm, sampleRate: 16000 } }).success, true);
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", video }).success, true);
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", video: { filename: "видео.mp4", data: video.data } }).success, true);
-});
-
-test("rejects malformed or unsupported attachment MIME types", () => {
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", images: ["data:image/svg+xml;base64,AAAA"] }).success, false);
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", files: [{ filename: "payload.exe", data: pdf }] }).success, false);
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", files: [{ filename: "report.txt", data: pdf }] }).success, false);
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", files: [{ filename: "notes.md", data: "data:text/markdown;base64,AAAA" }] }).success, false);
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: "data:audio/unknown;base64,AAAA" } }).success, false);
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", video: { filename: "clip.mov", data: video.data } }).success, false);
-});
-
-test("requires PCM sample rate and rejects sample rate on encoded audio", () => {
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: pcm } }).success, false);
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: audio, sampleRate: 16000 } }).success, false);
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", audio: { data: pcm, sampleRate: 16000 } }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "payload.exe", data: pdf }] }).success, false);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "report.txt", data: pdf }] }).success, false);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "notes.md", data: "data:text/markdown;base64,AAAA" }] }).success, true);
 });
 
 test("attachments are restricted to user messages and empty messages are rejected", () => {
-  assert.equal(messageSchema.safeParse({ role: "assistant", content: "", images: [image] }).success, false);
+  assert.equal(messageSchema.safeParse({ role: "assistant", content: "", files: [{ filename: "report.pdf", data: pdf }] }).success, false);
   assert.equal(messageSchema.safeParse({ role: "user", content: "  " }).success, false);
 });
 
-test("chat payload accepts at most one video and at most sixty messages", () => {
-  assert.equal(chatSchema.safeParse({ messages: [{ role: "user", content: "Analyze", video }] }).success, true);
-  assert.equal(chatSchema.safeParse({ messages: [{ role: "user", content: "A", video }, { role: "user", content: "B", video }] }).success, false);
+test("chat payload enforces message count and latest-user-message constraints", () => {
+  assert.equal(chatSchema.safeParse({ messages: [{ role: "user", content: "Analyze" }] }).success, true);
   assert.equal(chatSchema.safeParse({ messages: [] }).success, false);
   assert.equal(chatSchema.safeParse({ messages: [{ role: "assistant", content: "Unexpected continuation" }] }).success, false);
   assert.equal(chatSchema.safeParse({ messages: Array.from({ length: 61 }, () => ({ role: "user", content: "x" })) }).success, false);
 });
 
-
-test("rejects malformed, non-canonical, and oversized Base64 attachment data", () => {
-  const malformed = [
-    "data:image/png;base64,AAA",
-    "data:image/png;base64,AA=A",
-    "data:image/png;base64,AAAA====",
-    "data:image/png;base64,AA$A"
-  ];
-  for (const data of malformed) {
-    assert.equal(messageSchema.safeParse({ role: "user", content: "", images: [data] }).success, false, data);
+test("rejects malformed, non-canonical, and oversized Base64 document data", () => {
+  for (const data of ["data:application/pdf;base64,AAA", "data:application/pdf;base64,AA=A", "data:application/pdf;base64,AAAA====", "data:application/pdf;base64,AA$A"]) {
+    assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "report.pdf", data }] }).success, false, data);
   }
-  const oversizedImage = "data:image/png;base64," + Buffer.alloc(4 * 1024 * 1024 + 1).toString("base64");
-  assert.equal(messageSchema.safeParse({ role: "user", content: "", images: [oversizedImage] }).success, false);
+  const oversized = "data:application/pdf;base64," + Buffer.alloc(4 * 1024 * 1024 + 1).toString("base64");
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "report.pdf", data: oversized }] }).success, false);
 });
 
-test("accepts an optional bounded model identifier in chat requests", () => {
+test("accepts an optional bounded model identifier and boolean capability flags", () => {
   const messages = [{ role: "user", content: "Hello" }] as const;
   assert.equal(chatSchema.safeParse({ messages }).success, true);
   assert.equal(chatSchema.safeParse({ model: "provider/model-a", messages }).success, true);
   assert.equal(chatSchema.safeParse({ model: "", messages }).success, false);
   assert.equal(chatSchema.safeParse({ model: "x".repeat(161), messages }).success, false);
-});
-
-
-test("accepts opt-in web search and code interpreter flags", () => {
-  const messages = [{ role: "user", content: "Research and calculate" }] as const;
-  assert.equal(chatSchema.safeParse({ messages, webSearch: true }).success, true);
-  assert.equal(chatSchema.safeParse({ messages, codeInterpreter: true }).success, true);
-  assert.equal(chatSchema.safeParse({ messages, webSearch: true, codeInterpreter: true }).success, true);
+  assert.equal(chatSchema.safeParse({ messages, webSearch: true, codeInterpreter: false }).success, true);
+  assert.equal(chatSchema.safeParse({ messages, thinkingMode: true }).success, true);
+  assert.equal(chatSchema.safeParse({ messages, thinkingMode: false }).success, true);
+  assert.equal(chatSchema.safeParse({ messages, thinkingMode: "yes" }).success, false);
   assert.equal(chatSchema.safeParse({ messages, webSearch: "yes" }).success, false);
-  assert.equal(chatSchema.safeParse({ messages, codeInterpreter: 1 }).success, false);
 });
-
 
 test("validates bounded image generation prompts", () => {
   assert.equal(imageGenerationSchema.safeParse({ prompt: "A quiet mountain lake at sunrise" }).success, true);
   assert.equal(imageGenerationSchema.safeParse({ prompt: "   " }).success, false);
-  assert.equal(imageGenerationSchema.safeParse({ prompt: "x".repeat(4001) }).success, false);
+  assert.equal(imageGenerationSchema.safeParse({ prompt: "x".repeat(2049) }).success, false);
   assert.equal(imageGenerationSchema.safeParse({ prompt: 123 }).success, false);
 });
+
+test("accepts combined attachments above the previous 32 MiB limit", () => {
+  const maxFile = "data:application/pdf;base64," + Buffer.alloc(4 * 1024 * 1024).toString("base64");
+  const at32MiB = Array.from({ length: 4 }, (_, index) => ({ role: "user" as const, content: `message ${index}`, files: [{ filename: "one.pdf", data: maxFile }, { filename: "two.pdf", data: maxFile }] }));
+  assert.equal(chatSchema.safeParse({ messages: at32MiB }).success, true, "32 MiB of decoded files should remain accepted");
+});
+
+
+test("accepts BMP GIF and TIFF image files for OCR processing", () => {
+  const cases = [
+    ["scan.bmp", "image/bmp"],
+    ["scan.gif", "image/gif"],
+    ["scan.tif", "image/tiff"],
+    ["scan.tiff", "image/tiff"]
+  ];
+  for (const [filename, mime] of cases) {
+    const data = `data:${mime};base64,AAAA`;
+    assert.equal(messageSchema.safeParse({ role: "user", content: "Прочитай изображение", files: [{ filename, data }] }).success, true, filename);
+  }
+});
+

@@ -30,6 +30,42 @@ export const assistantInstructions = [
   "Answer the user's request fully. Avoid filler, repetitive disclaimers, and unnecessary follow-up questions. End with a concrete next step only when it is genuinely useful."
 ].join("\n");
 
+export type QwenReasoningEffort = "none" | "medium" | "high";
+
+/**
+ * Keep Groq free-tier requests below its published 8K tokens/minute ceiling.
+ * The 500-token headroom accounts for estimation/tokenization differences.
+ */
+export function getProviderTokenBudget(input: {
+  provider: "groq" | "other";
+  configuredInputTokens: number;
+  configuredOutputTokens: number;
+  estimatedInputTokens?: number;
+}) {
+  const inputLimit = input.provider === "groq"
+    ? Math.min(input.configuredInputTokens, 6_000)
+    : input.configuredInputTokens;
+  const outputLimit = input.provider === "groq"
+    ? Math.min(input.configuredOutputTokens, Math.max(256, 7_500 - (input.estimatedInputTokens ?? 0)))
+    : input.configuredOutputTokens;
+  return { inputLimit, outputLimit };
+}
+
+/**
+ * Keep ordinary chat in fast instruct mode and reserve deeper reasoning for tasks
+ * where it is likely to improve correctness.
+ */
+export function selectReasoningEffort(messages: Array<Pick<DeepAiMessage, "role" | "content">>): QwenReasoningEffort {
+  const latestUserMessage = [...messages].reverse().find((message) => message.role === "user")?.content.toLowerCase() ?? "";
+  if (!latestUserMessage) return "none";
+
+  const highComplexity = /deep dive|comprehensive analysis|formal proof|rigorous analysis|maximum detail|глубок(?:ий|ого|ую) анализ|максимально подробно|строгое доказательство|докажи формально|подробный аудит|сложная математическ(?:ая|ую) задача/i;
+  if (highComplexity.test(latestUserMessage)) return "high";
+
+  const reasoningTasks = /\b(code|coding|program(?:ming)?|debug(?:ging)?|algorithm|architecture|refactor|typescript|javascript|python|math|mathematics|equation|calculate|proof|logic|analy[sz]e|compare|comparison|plan|strategy|step by step)\b|код|программ|отлад|ошибк|алгоритм|архитектур|рефактор|математ|уравнен|вычисл|докаж|доказ|логик|проанализ|сравни|сравнен|план|стратег|по шагам|пошаг|рассчитай|рассчитать/i;
+  return reasoningTasks.test(latestUserMessage) ? "medium" : "none";
+}
+
 export function estimateInputTokens(messages: DeepAiMessage[], instructions = assistantInstructions): number {
   // A deliberately conservative UTF-8 byte estimate, not the model tokenizer's exact count.
   const textOnly = messages.map(({ role, content }) => ({ role, content }));
@@ -45,13 +81,41 @@ export function fitConversationToInputBudget(
   messages: DeepAiMessage[],
   maxInputTokens: number,
   instructions = assistantInstructions
-): { messages: DeepAiMessage[]; droppedMessages: number } | null {
+): { messages: DeepAiMessage[]; droppedMessages: number; estimatedTokens: number } | null {
   if (messages.length === 0) return null;
+  // Precompute each message's serialized text and attachment allowance once.
+  // JSON.stringify([a, b]) is exactly "[" + stringify(a) + "," + stringify(b) + "]".
+  // This lets suffix budgets match estimateInputTokens without repeatedly serializing
+  // every remaining conversation suffix.
+  const messageTextBytes = messages.map((message) =>
+    Buffer.byteLength(JSON.stringify({ role: message.role, content: message.content }), "utf8")
+  );
+  const messageAttachmentTokens = messages.map((message) => {
+    const imageAllowance = (message.images ?? []).reduce(
+      (sum, image) => sum + Math.ceil(image.length / 1_398_102) * 4096, 0
+    );
+    const fileAllowance = (message.files ?? []).reduce(
+      (sum, file) => sum + Math.ceil(file.data.length / 1_398_102) * 4096, 0
+    );
+    const audioAllowance = message.audio ? Math.ceil(message.audio.data.length / 1_398_102) * 4096 : 0;
+    const videoAllowance = message.video ? Math.ceil(message.video.data.length / 1_398_102) * 4096 : 0;
+    return imageAllowance + fileAllowance + audioAllowance + videoAllowance;
+  });
+  const suffixTextBytes = new Array<number>(messages.length + 1).fill(0);
+  const suffixAttachmentTokens = new Array<number>(messages.length + 1).fill(0);
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    suffixTextBytes[index] = suffixTextBytes[index + 1] + messageTextBytes[index];
+    suffixAttachmentTokens[index] = suffixAttachmentTokens[index + 1] + messageAttachmentTokens[index];
+  }
+  const instructionBytes = Buffer.byteLength(instructions, "utf8");
+
   let start = 0;
   while (start < messages.length) {
-    const candidate = messages.slice(start);
-    if (estimateInputTokens(candidate, instructions) <= maxInputTokens) {
-      return { messages: candidate, droppedMessages: start };
+    const count = messages.length - start;
+    const textBytes = 2 + suffixTextBytes[start] + count - 1 + instructionBytes;
+    const estimatedTokens = Math.ceil(textBytes / 3) + suffixAttachmentTokens[start];
+    if (estimatedTokens <= maxInputTokens) {
+      return { messages: messages.slice(start), droppedMessages: start, estimatedTokens };
     }
     if (start === messages.length - 1) break;
     start += 1;

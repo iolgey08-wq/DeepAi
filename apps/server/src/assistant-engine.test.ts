@@ -1,6 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assistantInstructions, calculateDailyTokenBudget, reserveDailyTokenBudget, estimateInputTokens, fitConversationToInputBudget, resetDailyTokenUsage, getAssistantInstructions, getAssistantTools, toResponsesInput } from "./assistant-engine.js";
+import { assistantInstructions, getProviderTokenBudget, calculateDailyTokenBudget, reserveDailyTokenBudget, estimateInputTokens, fitConversationToInputBudget, resetDailyTokenUsage, getAssistantInstructions, getAssistantTools, toResponsesInput, selectReasoningEffort } from "./assistant-engine.js";
+
+test("Groq request budgets preserve headroom under the free-tier 8K TPM limit", () => {
+  assert.deepEqual(getProviderTokenBudget({
+    provider: "groq", configuredInputTokens: 32_000, configuredOutputTokens: 8_000, estimatedInputTokens: 4_500
+  }), { inputLimit: 6_000, outputLimit: 3_000 });
+  assert.deepEqual(getProviderTokenBudget({
+    provider: "groq", configuredInputTokens: 4_000, configuredOutputTokens: 1_000, estimatedInputTokens: 5_000
+  }), { inputLimit: 4_000, outputLimit: 1_000 });
+  assert.deepEqual(getProviderTokenBudget({
+    provider: "other", configuredInputTokens: 32_000, configuredOutputTokens: 8_000, estimatedInputTokens: 4_500
+  }), { inputLimit: 32_000, outputLimit: 8_000 });
+});
+
+test("Qwen reasoning stays fast for simple chat and adapts to task complexity", () => {
+  assert.equal(selectReasoningEffort([{ role: "user", content: "Привет! Как дела?" }]), "none");
+  assert.equal(selectReasoningEffort([{ role: "user", content: "Напиши функцию на TypeScript и найди ошибку в коде" }]), "medium");
+  assert.equal(selectReasoningEffort([{ role: "user", content: "Проведи глубокий анализ архитектуры и дай максимально подробный аудит" }]), "high");
+});
 
 test("assistant instructions use real section line breaks", () => {
   assert.match(assistantInstructions, /IDENTITY\n/);
@@ -233,4 +251,31 @@ test("daily rollover isolates in-flight reservations from the new day's budget",
   assert.equal(nextDay.reservedOutputTokens, 200);
   assert.equal(nextDay.active, 1);
   newReservation.release();
+});
+
+test("optimized context fitting matches the estimator for every candidate suffix", () => {
+  const messages = [
+    { role: "user" as const, content: "старый вопрос ".repeat(80), images: ["data:image/png;base64,AAAA"] },
+    { role: "assistant" as const, content: "старый ответ ".repeat(90) },
+    { role: "user" as const, content: "новый вопрос ".repeat(120), files: [{ filename: "note.txt", data: "data:text/plain;base64,AAAA" }] },
+    { role: "assistant" as const, content: "ответ ".repeat(50) },
+    { role: "user" as const, content: "текущий запрос" }
+  ];
+  for (let start = 0; start < messages.length; start += 1) {
+    // The fitter deliberately drops history only at user-turn boundaries.
+    if (messages[start].role !== "user") continue;
+    const suffix = messages.slice(start);
+    const exact = estimateInputTokens(suffix, "test instructions");
+    const fittedAtExactBudget = fitConversationToInputBudget(messages, exact, "test instructions");
+    assert.ok(fittedAtExactBudget);
+    assert.deepEqual(fittedAtExactBudget.messages, suffix);
+    assert.equal(fittedAtExactBudget.droppedMessages, start);
+    assert.equal(fittedAtExactBudget.estimatedTokens, exact);
+    if (exact > 0) {
+      const fittedBelowBudget = fitConversationToInputBudget(messages, exact - 1, "test instructions");
+      if (fittedBelowBudget) {
+        assert.ok(estimateInputTokens(fittedBelowBudget.messages, "test instructions") <= exact - 1);
+      }
+    }
+  }
 });
