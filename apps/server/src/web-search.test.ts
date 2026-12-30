@@ -24,7 +24,7 @@ test("performs a bounded search request and formats source links", async () => {
   assert.match(requested, /format=rss/);
   assert.match(requested, /current\+news/);
   assert.equal(results.length, 1);
-  assert.match(formatWebSearchContext(results), /\[News\]\(https:\/\/news.example\/\)/);
+  assert.match(formatWebSearchContext(results), /\[Current News\]\(https:\/\/news.example\/\)/);
 });
 
 test("returns no results for an empty query", async () => {
