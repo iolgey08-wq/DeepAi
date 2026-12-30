@@ -81,3 +81,27 @@ export async function generateCloudflareImage(input: {
   if (!contentType) throw new ImageProviderError("Cloudflare вернул неподдерживаемый формат изображения.", 502);
   return { bytes, contentType };
 }
+
+
+/**
+ * FLUX.1 Schnell follows English prompts more reliably. Translate only prompts
+ * containing Cyrillic so ordinary English prompts do not spend chat-model quota.
+ */
+export async function prepareImagePrompt(
+  prompt: string,
+  translate: (source: string) => Promise<string>
+): Promise<{ prompt: string; translated: boolean }> {
+  const source = prompt.trim();
+  if (!/[\\u0400-\\u04FF]/u.test(source)) return { prompt: source, translated: false };
+
+  let translated: string;
+  try {
+    translated = (await translate(source)).trim();
+  } catch {
+    throw new ImageProviderError("Не удалось перевести описание на английский. Попробуйте ещё раз.", 502);
+  }
+  if (!translated || translated.length > 4_000 || /[\\u0400-\\u04FF]/u.test(translated)) {
+    throw new ImageProviderError("Не удалось корректно перевести описание. Попробуйте переформулировать запрос.", 502);
+  }
+  return { prompt: translated, translated: true };
+}
