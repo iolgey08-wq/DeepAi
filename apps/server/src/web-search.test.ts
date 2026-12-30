@@ -219,3 +219,21 @@ test("prefers an Atom alternate link over self and enclosure links", () => {
   assert.equal(results.length, 1);
   assert.equal(results[0].url, "https://example.com/article");
 });
+
+test("uses Atom content when summary is absent", () => {
+  const xml = `<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+    <title>GPU report</title><link href="https://example.com/gpu-report"/>
+    <content type="html">&lt;p&gt;Detailed GPU launch report.&lt;/p&gt;</content>
+  </entry></feed>`;
+  const results = parseBingRss(xml);
+  assert.equal(results.length, 1);
+  assert.match(results[0].snippet, /Detailed GPU launch report/);
+});
+
+test("rejects non-HTTP Atom alternate links", () => {
+  const xml = `<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+    <title>Unsafe result</title><link rel="alternate" href="javascript:alert(1)"/>
+    <summary>Unsafe link must not be returned.</summary>
+  </entry></feed>`;
+  assert.deepEqual(parseBingRss(xml), []);
+});
