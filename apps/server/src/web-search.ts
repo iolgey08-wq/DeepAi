@@ -59,6 +59,6 @@ export function formatWebSearchContext(results: WebSearchResult[]) {
   return [
     "Результаты интернет-поиска. Используй их как актуальные источники, сопоставляй факты и отмечай расхождения.",
     "Подкрепляй проверяемые утверждения ссылками в Markdown формате [название](URL). Не выдумывай факты, даты или источники.",
-    ...results.map((result, index) => `${index + 1}. ${result.title}\nURL: ${result.url}\nФрагмент: ${result.snippet}`)
+    ...results.map((result, index) => `${index + 1}. [${result.title}](${result.url})\nФрагмент: ${result.snippet}`)
   ].join("\n\n");
 }
