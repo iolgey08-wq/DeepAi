@@ -54,7 +54,7 @@ const SEARCH_SYNONYMS: Record<string, string[]> = {
   "разрешением": ["resolution"],
   "видеопамять": ["vram", "video memory"],
   "энергопотребление": ["power consumption", "tdp"],
-  "  "видеокарта": ["gpu", "graphics", "graphics card", "nvidia", "amd", "intel"],
+  "видеокарта": ["gpu", "graphics", "graphics card", "nvidia", "amd", "intel"],
   "видеокарт": ["gpu", "graphics", "graphics card"],
   "видеокарты": ["gpu", "graphics", "graphics card"],
   "видеокартой": ["gpu", "graphics", "graphics card"],
