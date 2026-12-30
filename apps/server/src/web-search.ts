@@ -77,6 +77,7 @@ function normalizeResultUrl(rawUrl: string) {
       parsed.searchParams.delete(key);
     }
   }
+  parsed.searchParams.sort();
   return parsed.toString();
 }
 
