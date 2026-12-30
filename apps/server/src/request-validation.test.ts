@@ -105,3 +105,18 @@ test("enforces the combined decoded attachment limit", () => {
   const overLimit = [...atLimit, { role: "user" as const, content: "extra", files: [{ filename: "notes.txt", data: extraFile }] }];
   assert.equal(chatSchema.safeParse({ messages: overLimit }).success, false, "More than 32 MiB of decoded files should be rejected");
 });
+
+
+test("accepts BMP GIF and TIFF image files for OCR processing", () => {
+  const cases = [
+    ["scan.bmp", "image/bmp"],
+    ["scan.gif", "image/gif"],
+    ["scan.tif", "image/tiff"],
+    ["scan.tiff", "image/tiff"]
+  ];
+  for (const [filename, mime] of cases) {
+    const data = `data:${mime};base64,AAAA`;
+    assert.equal(messageSchema.safeParse({ role: "user", content: "Прочитай изображение", files: [{ filename, data }] }).success, true, filename);
+  }
+});
+
