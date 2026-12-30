@@ -82,7 +82,10 @@ function loadLegacyMessages(): Message[] {
 }
 
 const SUPPORTED_FILE_EXTENSIONS = ["pdf", "txt", "rtf", "doc", "xls", "ppt", "docx", "xlsx", "pptx", "odt", "ods", "odp", "png", "jpg", "jpeg", "webp", "csv", "tsv", "md", "json", "xml", "html", "htm", "yaml", "yml", "zip", "py", "js", "jsx", "ts", "tsx", "css", "sql", "java", "c", "h", "cpp", "hpp", "go", "rs", "sh", "toml", "ini", "log", "env", "properties", "bat", "ps1", "php", "rb", "swift", "kt", "cs", "r", "tex", "vue", "svelte", "ipynb"];
-const OFFICE_FILE_MIMES: Record<string, string> = {\n  doc: "application/msword",\n  xls: "application/vnd.ms-excel",\n  ppt: "application/vnd.ms-powerpoint",
+const OFFICE_FILE_MIMES: Record<string, string> = {
+  doc: "application/msword",
+  xls: "application/vnd.ms-excel",
+  ppt: "application/vnd.ms-powerpoint",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -94,7 +97,8 @@ function isSupportedFile(filename: string, mime: string) {
   const extension = filename.split(".").pop()?.toLowerCase() ?? "";
   if (!SUPPORTED_FILE_EXTENSIONS.includes(extension)) return false;
   if (!mime) return true;
-  if (["png", "jpg", "jpeg", "webp"].includes(extension)) return extension === "png" ? mime === "image/png" : extension === "webp" ? mime === "image/webp" : mime === "image/jpeg";\n  if (extension === "pdf") return mime === "application/pdf";
+  if (["png", "jpg", "jpeg", "webp"].includes(extension)) return extension === "png" ? mime === "image/png" : extension === "webp" ? mime === "image/webp" : mime === "image/jpeg";
+  if (extension === "pdf") return mime === "application/pdf";
   if (extension === "zip") return ["application/zip", "application/x-zip-compressed"].includes(mime);
   if (OFFICE_FILE_MIMES[extension]) return mime === OFFICE_FILE_MIMES[extension];
   if (extension === "json" || extension === "ipynb") return ["application/json", "text/json", "text/plain"].includes(mime);
@@ -745,7 +749,8 @@ export default function App() {
         const { value, done } = await reader.read();
         if (requestGeneration !== accountSyncGeneration.current || done) break;
         buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
+        const lines = buffer.split("
+");
         buffer = lines.pop() ?? "";
         for (const line of lines) processLine(line.trimEnd());
       }
@@ -757,7 +762,9 @@ export default function App() {
     } catch (error) {
       if (requestGeneration === accountSyncGeneration.current && !(error instanceof Error && error.name === "AbortError")) {
         const reason = error instanceof Error ? error.message : "Неизвестная ошибка";
-        setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content ? `${message.content}\n\n_Ошибка: ${reason}_` : `Не получилось получить ответ: ${reason}` } : message));
+        setMessages((current) => current.map((message, index) => index === current.length - 1 && message.role === "assistant" ? { ...message, content: message.content ? `${message.content}
+
+_Ошибка: ${reason}_` : `Не получилось получить ответ: ${reason}` } : message));
       }
     } finally {
       if (activeRequest.current === controller) activeRequest.current = null;
@@ -1022,7 +1029,8 @@ export default function App() {
       })
     ];
     const safeName = title.toLowerCase().replace(/[^\p{L}\p{N}-]+/gu, "-").replace(/^-|-$/g, "").slice(0, 48) || "dialog";
-    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const blob = new Blob([lines.join("
+")], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
