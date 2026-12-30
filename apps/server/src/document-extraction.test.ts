@@ -188,3 +188,36 @@ test("extracts text from a DOCX OpenXML archive", async () => {
   }]);
   assert.match(result[0].content, /Привет из DOCX/);
 });
+
+test("preserves XLSX sheet names, cell references, shared strings and formulas", async () => {
+  const archive = storedZip([
+    { name: "xl/workbook.xml", content: '<workbook xmlns:r="r"><sheets><sheet name="Продажи" r:id="rId1"/></sheets></workbook>' },
+    { name: "xl/_rels/workbook.xml.rels", content: '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>' },
+    { name: "xl/sharedStrings.xml", content: '<sst><si><t>Товар</t></si><si><t>Кофе</t></si></sst>' },
+    { name: "xl/worksheets/sheet1.xml", content: '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>25</v></c></row><row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2"><f>SUM(B1:B1)</f><v>25</v></c></row></sheetData></worksheet>' }
+  ]);
+  const result = await extractDocumentAttachments([{
+    role: "user",
+    content: "Проанализируй таблицу",
+    files: [{ filename: "sales.xlsx", data: "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64," + archive }]
+  }]);
+  assert.match(result[0].content, /Продажи/);
+  assert.match(result[0].content, /A1: Товар/);
+  assert.match(result[0].content, /A2: Кофе/);
+  assert.match(result[0].content, /формула: SUM\(B1:B1\)/);
+});
+
+test("extracts ODS rows and cell values without flattening the table", async () => {
+  const archive = storedZip([{
+    name: "content.xml",
+    content: '<office:document-content><table:table><table:table-row><table:table-cell office:value-type="string"><text:p>Имя</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Оценка</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>Анна</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="5"><text:p>5</text:p></table:table-cell></table:table-row></table:table></office:document-content>'
+  }]);
+  const result = await extractDocumentAttachments([{
+    role: "user",
+    content: "Посмотри таблицу",
+    files: [{ filename: "grades.ods", data: "application/vnd.oasis.opendocument.spreadsheet;base64,".replace(/^/, "data:") + archive }]
+  }]);
+  assert.match(result[0].content, /Имя.*Оценка/s);
+  assert.match(result[0].content, /Анна.*5/s);
+});
+
