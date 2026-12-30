@@ -68,6 +68,23 @@ function relevantResults(query: string, results: WebSearchResult[]) {
     .map((item) => item.result);
 }
 
+function resolveBingDestination(rawUrl: string) {
+  try {
+    const parsed = new URL(rawUrl);
+    const isBingHost = parsed.hostname === "bing.com" || parsed.hostname.endsWith(".bing.com");
+    if (isBingHost && parsed.pathname.toLowerCase() === "/news/apiclick.aspx") {
+      const destination = parsed.searchParams.get("url");
+      if (!destination) return null;
+      const target = new URL(destination);
+      if (target.protocol !== "http:" && target.protocol !== "https:") return null;
+      return target.toString();
+    }
+    return rawUrl;
+  } catch {
+    return null;
+  }
+}
+
 function normalizeResultUrl(rawUrl: string) {
   const parsed = new URL(rawUrl);
   if (!["http:", "https:"].includes(parsed.protocol)) return null;
@@ -95,13 +112,14 @@ export function parseBingRss(xml: string, maxResults = 5): WebSearchResult[] {
     });
     const href = alternateLink ? /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(alternateLink[1]) : null;
     const rawUrl = isAtom ? decodeXml(href?.[1] ?? href?.[2] ?? "") : tag(item, "link");
+    const resolvedUrl = resolveBingDestination(rawUrl);
     const snippet = tag(item, isAtom ? "summary" : "description").slice(0, 600)
       || (isAtom ? tag(item, "content").slice(0, 600) : "");
     const rawPublishedAt = isAtom ? (tag(item, "published") || tag(item, "updated")) : tag(item, "pubDate");
     const publishedTimestamp = rawPublishedAt ? Date.parse(rawPublishedAt) : Number.NaN;
     const publishedAt = Number.isFinite(publishedTimestamp) ? new Date(publishedTimestamp).toISOString() : undefined;
     try {
-      const normalizedUrl = normalizeResultUrl(rawUrl);
+      const normalizedUrl = resolvedUrl ? normalizeResultUrl(resolvedUrl) : null;
       if (!title || !snippet || !normalizedUrl) continue;
       if (results.some((result) => result.url === normalizedUrl)) continue;
       results.push({ title, url: normalizedUrl, snippet, ...(publishedAt ? { publishedAt } : {}) });
@@ -114,7 +132,8 @@ export function parseBingRss(xml: string, maxResults = 5): WebSearchResult[] {
 export async function searchWeb(query: string, fetcher: typeof fetch = fetch): Promise<WebSearchResult[]> {
   const normalized = query.replace(/\s+/g, " ").trim().slice(0, 500);
   if (!normalized) return [];
-  const url = new URL("https://www.bing.com/search");
+  const isNewsQuery = /\\bnews\\b|новост/iu.test(normalized);
+  const url = new URL(isNewsQuery ? "https://www.bing.com/news/search" : "https://www.bing.com/search");
   url.searchParams.set("format", "rss");
   url.searchParams.set("q", normalized);
   const controller = new AbortController();
