@@ -18,7 +18,7 @@ export const messageSchema = z.object({
   content: z.string().max(20000),
   images: z.array(z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^image\/(?:png|jpeg|webp|bmp|gif|tiff)$/, 4 * 1024 * 1024))).max(4).optional(),
   files: z.array(z.object({
-    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt|rtf|doc|xls|ppt|docx|docm|dotx|dotm|xlsx|xlsm|xltx|xltm|pptx|pptm|potx|potm|ppsx|ppsm|odt|ods|odp|png|jpg|jpeg|webp|bmp|gif|tif|tiff|csv|tsv|md|json|xml|html?|ya?ml|zip|py|js|jsx|ts|tsx|css|sql|java|c|h|cpp|hpp|go|rs|sh|toml|ini|log|env|properties|bat|ps1|php|rb|swift|kt|cs|r|tex|vue|svelte|ipynb)$/iu),
+    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt|rtf|doc|xls|ppt|docx|docm|dotx|dotm|xlsx|xlsm|xltx|xltm|pptx|pptm|potx|potm|ppsx|ppsm|odt|ods|odp|png|jpg|jpeg|webp|bmp|gif|tif|tiff|csv|tsv|md|json|xml|html?|ya?ml|zip|py|js|jsx|ts|tsx|css|sql|java|c|h|cpp|hpp|go|rs|sh|toml|ini|log|env|properties|bat|ps1|php|rb|swift|kt|cs|r|tex|vue|svelte|ipynb|apk|exe)$/iu),
     data: z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^(?:application\/[a-z0-9.+-]+|text\/[a-z0-9.+-]+|image\/(?:png|jpeg|webp|bmp|gif|tiff))$/, 4 * 1024 * 1024))
   }).superRefine((file, context) => {
     const extension = file.filename.split(".").pop()?.toLowerCase() ?? "";
@@ -45,7 +45,7 @@ export const messageSchema = z.object({
       ods: "application/vnd.oasis.opendocument.spreadsheet",
       odp: "application/vnd.oasis.opendocument.presentation"
     };
-    const allowed = ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"].includes(extension) ? (extension === "png" ? mime === "image/png" : extension === "webp" ? mime === "image/webp" : extension === "bmp" ? mime === "image/bmp" : extension === "gif" ? mime === "image/gif" : extension === "tif" || extension === "tiff" ? mime === "image/tiff" : mime === "image/jpeg")
+    const allowed = extension === "apk" ? ["application/vnd.android.package-archive", "application/zip", "application/octet-stream"].includes(mime)\n      : extension === "exe" ? ["application/vnd.microsoft.portable-executable", "application/x-msdownload", "application/octet-stream"].includes(mime)\n      : ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"].includes(extension) ? (extension === "png" ? mime === "image/png" : extension === "webp" ? mime === "image/webp" : extension === "bmp" ? mime === "image/bmp" : extension === "gif" ? mime === "image/gif" : extension === "tif" || extension === "tiff" ? mime === "image/tiff" : mime === "image/jpeg")
       : extension === "pdf" ? mime === "application/pdf"
       : extension === "zip" ? ["application/zip", "application/x-zip-compressed"].includes(mime)
       : officeMime[extension] ? mime === officeMime[extension].toLowerCase()
