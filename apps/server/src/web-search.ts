@@ -69,13 +69,18 @@ function relevantResults(query: string, results: WebSearchResult[]) {
 }
 
 export function parseBingRss(xml: string, maxResults = 5): WebSearchResult[] {
-  const items = xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) ?? [];
+  const rssItems = xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) ?? [];
+  const atomEntries = xml.match(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry>/gi) ?? [];
   const results: WebSearchResult[] = [];
-  for (const item of items) {
+  for (const item of [...rssItems, ...atomEntries]) {
+    const isAtom = /^<entry\b/i.test(item);
     const title = tag(item, "title").slice(0, 240);
-    const rawUrl = tag(item, "link");
-    const snippet = tag(item, "description").slice(0, 600);
-    const rawPublishedAt = tag(item, "pubDate");
+    const linkTag = isAtom ? /<link\b([^>]*)\/?\s*>/i.exec(item)?.[1] ?? "" : "";
+    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(linkTag);
+    const rawUrl = isAtom ? decodeXml(href?.[1] ?? href?.[2] ?? "") : tag(item, "link");
+    const snippet = tag(item, isAtom ? "summary" : "description").slice(0, 600)
+      || (isAtom ? tag(item, "content").slice(0, 600) : "");
+    const rawPublishedAt = isAtom ? (tag(item, "published") || tag(item, "updated")) : tag(item, "pubDate");
     const publishedTimestamp = rawPublishedAt ? Date.parse(rawPublishedAt) : Number.NaN;
     const publishedAt = Number.isFinite(publishedTimestamp) ? new Date(publishedTimestamp).toISOString() : undefined;
     try {
