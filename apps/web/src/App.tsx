@@ -30,20 +30,15 @@ function normalizeImportMessage(value: unknown): { message: Message; removedAtta
         if (files.length >= 4 || !item || typeof item !== "object") { removedAttachments++; continue; }
         const file = item as Record<string, unknown>;
         if (typeof file.filename !== "string" || file.filename.length > 120 ||
-            !/^[\p{L}\p{N} _().-]+\.(?:pdf|txt)$/iu.test(file.filename) ||
+            !/^[\p{L}\p{N} _().-]+\.[a-z0-9]+$/iu.test(file.filename) ||
             typeof file.data !== "string" || file.data.length > 5_600_000) {
           removedAttachments++;
           continue;
         }
-        const match = /^data:(application\/pdf|text\/plain);base64,([A-Za-z0-9+/]+={0,2})$/.exec(file.data);
-        if (!match || match[2].length % 4 !== 0) { removedAttachments++; continue; }
+        const match = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(file.data);
+        if (!match || match[2].length % 4 !== 0 || !isSupportedFile(file.filename, match[1].toLowerCase())) { removedAttachments++; continue; }
         const padding = match[2].endsWith("==") ? 2 : match[2].endsWith("=") ? 1 : 0;
         if (Math.floor(match[2].length * 3 / 4) - padding > 4 * 1024 * 1024) { removedAttachments++; continue; }
-        const extension = file.filename.split(".").pop()?.toLowerCase();
-        if ((extension === "pdf" && match[1] !== "application/pdf") || (extension === "txt" && match[1] !== "text/plain")) {
-          removedAttachments++;
-          continue;
-        }
         files.push({ filename: file.filename, data: file.data });
       }
     } else {
