@@ -468,7 +468,8 @@ function inspectExe(dataUrl: string) {
     "Безопасность: файл не запускался; это только чтение заголовка и строк."
   ].join("\n");
 }
-\nexport async function extractDocumentAttachments(messages: ChatMessage[]): Promise<ChatMessage[]> {
+
+export async function extractDocumentAttachments(messages: ChatMessage[]): Promise<ChatMessage[]> {
   const output: ChatMessage[] = [];
   for (const message of messages) {
     if (!message.files?.length) {
