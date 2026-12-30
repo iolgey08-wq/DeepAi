@@ -26,7 +26,7 @@ export const messageSchema = z.object({
     const encoded = file.data.slice(file.data.indexOf(",") + 1);
     const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
     const fileBytes = Math.floor(encoded.length * 3 / 4) - padding;
-    const maxFileBytes = extension === "apk" || extension === "exe" ? 16 * 1024 * 1024 : 4 * 1024 * 1024;
+    const maxFileBytes = extension === "apk" || extension === "exe" ? 100 * 1024 * 1024 : 4 * 1024 * 1024;
     if (fileBytes > maxFileBytes) context.addIssue({ code: z.ZodIssueCode.custom, message: "Attachment exceeds the per-file size limit" });
     const officeMime: Record<string, string> = {
       doc: "application/msword",
@@ -101,8 +101,8 @@ function validateConversationAttachments(messages: z.infer<typeof messageSchema>
     const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
     return total + Math.floor(base64.length * 3 / 4) - padding;
   }, 0);
-  if (totalBytes > 32 * 1024 * 1024) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: "Combined attachments exceed the 32 MiB request limit" });
+  if (totalBytes > 100 * 1024 * 1024) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Combined attachments exceed the 100 MiB request limit" });
   }
 }
 
