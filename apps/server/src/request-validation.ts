@@ -18,16 +18,32 @@ export const messageSchema = z.object({
   content: z.string().max(20000),
   images: z.array(z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^image\/(?:png|jpeg|webp)$/, 4 * 1024 * 1024))).max(4).optional(),
   files: z.array(z.object({
-    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt)$/iu),
-    data: z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^(?:application\/pdf|text\/plain)$/, 4 * 1024 * 1024))
+    filename: z.string().min(1).max(120).regex(/^[\p{L}\p{N} _().-]+\.(?:pdf|txt|rtf|docx|xlsx|pptx|odt|ods|odp|csv|tsv|md|json|xml|html?|ya?ml|zip|py|js|jsx|ts|tsx|css|sql|java|c|h|cpp|hpp|go|rs|sh|toml|ini)$/iu),
+    data: z.string().max(5_600_000).refine((value) => isValidBase64DataUrl(value, /^(?:application\/[a-z0-9.+-]+|text\/[a-z0-9.+-]+)$/, 4 * 1024 * 1024))
   }).superRefine((file, context) => {
-    const extension = file.filename.split(".").pop()?.toLowerCase();
-    const mime = file.data.slice(5, file.data.indexOf(";"));
-    const expectedMime: Record<string, string> = { pdf: "application/pdf", txt: "text/plain" };
-    if (extension && expectedMime[extension] !== mime) {
-      context.addIssue({ code: z.ZodIssueCode.custom, message: "File extension does not match its MIME type" });
-    }
-  })).max(2).optional(),
+    const extension = file.filename.split(".").pop()?.toLowerCase() ?? "";
+    const mime = file.data.slice(5, file.data.indexOf(";")).toLowerCase();
+    const officeMime: Record<string, string> = {
+      docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      odt: "application/vnd.oasis.opendocument.text",
+      ods: "application/vnd.oasis.opendocument.spreadsheet",
+      odp: "application/vnd.oasis.opendocument.presentation"
+    };
+    const allowed = extension === "pdf" ? mime === "application/pdf"
+      : extension === "zip" ? ["application/zip", "application/x-zip-compressed"].includes(mime)
+      : officeMime[extension] ? mime === officeMime[extension]
+      : extension === "json" ? ["application/json", "text/json", "text/plain"].includes(mime)
+      : extension === "csv" ? ["text/csv", "application/csv", "text/plain", "application/vnd.ms-excel"].includes(mime)
+      : extension === "tsv" ? ["text/tab-separated-values", "text/plain"].includes(mime)
+      : extension === "xml" ? ["application/xml", "text/xml", "text/plain"].includes(mime)
+      : extension === "html" || extension === "htm" ? ["text/html", "application/xhtml+xml", "text/plain"].includes(mime)
+      : extension === "yaml" || extension === "yml" ? ["application/yaml", "text/yaml", "application/x-yaml", "text/plain"].includes(mime)
+      : extension === "rtf" ? ["application/rtf", "text/rtf", "text/plain"].includes(mime)
+      : mime.startsWith("text/") || ["application/javascript", "application/x-javascript", "application/sql", "application/toml"].includes(mime);
+    if (!allowed) context.addIssue({ code: z.ZodIssueCode.custom, message: "File extension does not match its MIME type" });
+  })).max(4).optional(),
   audio: z.object({
     data: z.string().max(22_400_000).refine((value) => isValidBase64DataUrl(value, /^audio\/(?:mpeg|mp4|wav|webm|ogg|pcm)$/, 16 * 1024 * 1024)),
     sampleRate: z.number().int().min(8000).max(48000).optional()
