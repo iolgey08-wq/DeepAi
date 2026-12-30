@@ -362,7 +362,7 @@ test("reads Windows EXE metadata and printable strings without executing it", as
   const exe = Buffer.alloc(512);
   exe.write("MZ", 0, "ascii");
   exe.writeUInt32LE(0x80, 0x3c);
-  exe.write("PE\\0\\0", 0x80, "binary");
+  exe.write("PE\0\0", 0x80, "binary");
   exe.writeUInt16LE(0x8664, 0x84);
   exe.writeUInt16LE(1, 0x86);
   exe.writeUInt16LE(0xf0, 0x94);
