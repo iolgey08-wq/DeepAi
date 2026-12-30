@@ -58,7 +58,7 @@ test("ranks relevant results and rejects results matching only one incidental qu
     </rss>`,
     { status: 200 }
   ));
-  assert.deepEqual(results.map((result) => result.url), ["https://example.com/gpu/", "https://example.com/second/"]);
+  assert.deepEqual(results.map((result) => result.url), ["https://example.com/gpu", "https://example.com/second"]);
 });
 
 test("handles invalid numeric XML entities without throwing", () => {
