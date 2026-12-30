@@ -29,21 +29,14 @@ function xmlText(xml: string) {
   return decodeXml(xml
     .replace(/<!--[\s\S]*?-->/gu, " ")
     .replace(/<w:tab\b[^>]*\/?\s*>/giu, "\t")
-    .replace(/<w:br\b[^>]*\/?\s*>/giu, "
-")
-    .replace(/<\/w:p\s*>/giu, "
-")
-    .replace(/<\/a:p\s*>/giu, "
-")
-    .replace(/<\/text:p\s*>/giu, "
-")
-    .replace(/<\/table:table-row\s*>/giu, "
-")
+    .replace(/<w:br\b[^>]*\/?\s*>/giu, "\n")
+    .replace(/<\/w:p\s*>/giu, "\n")
+    .replace(/<\/a:p\s*>/giu, "\n")
+    .replace(/<\/text:p\s*>/giu, "\n")
+    .replace(/<\/table:table-row\s*>/giu, "\n")
     .replace(/<[^>]+>/gu, " ")
     .replace(/[ \t]+/gu, " ")
-    .replace(/ *
- */gu, "
-")
+    .replace(/ *\n */gu, "\n")
     .trim());
 }
 
@@ -51,16 +44,12 @@ function extractRtf(value: string) {
   return value
     .replace(/\\'[\da-f]{2}/giu, (match) => String.fromCharCode(Number.parseInt(match.slice(2), 16)))
     .replace(/\\u(-?\d+)\??/gu, (_match, code: string) => String.fromCharCode(Number(code) < 0 ? Number(code) + 65536 : Number(code)))
-    .replace(/\\(par|line)\b ?/giu, "
-")
+    .replace(/\\(par|line)\b ?/giu, "\n")
     .replace(/\\tab\b ?/giu, "\t")
     .replace(/\\[a-z]+-?\d* ?/giu, "")
     .replace(/[{}]/gu, "")
     .replace(/\\([\\{}])/gu, "$1")
-    .replace(/
-{3,}/gu, "
-
-")
+    .replace(/\n{3,}/gu, "\n\n")
     .trim();
 }
 
@@ -68,14 +57,10 @@ function extractHtml(value: string) {
   return decodeXml(value
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/giu, " ")
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/giu, " ")
-    .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/giu, "
-")
+    .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/giu, "\n")
     .replace(/<[^>]+>/gu, " "))
     .replace(/[ \t]+/gu, " ")
-    .replace(/
-{3,}/gu, "
-
-")
+    .replace(/\n{3,}/gu, "\n\n")
     .trim();
 }
 
@@ -96,9 +81,7 @@ async function extractPdf(dataUrl: string) {
       total += pageText.length;
       if (total > MAX_EXTRACTED_CHARS) throw new Error("В PDF слишком много текста для одного запроса.");
     }
-    const result = pages.join("
-
-");
+    const result = pages.join("\n\n");
     if (!result.trim()) throw new Error("В PDF не найден текст. Возможно, это скан без текстового слоя.");
     return result;
   } catch (error) {
@@ -165,10 +148,7 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
     result = [...entries.entries()]
       .filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/u.test(name))
       .sort(([a], [b]) => Number(a.match(/slide(\d+)/u)?.[1]) - Number(b.match(/slide(\d+)/u)?.[1]))
-      .map(([, xml], index) => `Слайд ${index + 1}
-${xmlText(xml)}`).join("
-
-");
+      .map(([, xml], index) => `Слайд ${index + 1}\n${xmlText(xml)}`).join("\n\n");
   } else if (extension === "odp") {
     result = xmlText(get("content.xml"));
   } else if (extension === "xlsx" || extension === "ods") {
@@ -189,12 +169,8 @@ ${xmlText(xml)}`).join("
           return type === "s" ? shared[Number(raw)] ?? raw : raw;
         }).join(" | ")
       );
-      return `Лист ${index + 1} (${name})
-${rows.join("
-")}`;
-    }).join("
-
-");
+      return `Лист ${index + 1} (${name})\n${rows.join("\n")}`;
+    }).join("\n\n");
   }
   if (!result.trim()) throw new Error(`В файле ${extension.toUpperCase()} не найден доступный текст.`);
   return result;
@@ -205,12 +181,9 @@ function extractZip(dataUrl: string) {
   const files = [...entries.entries()]
     .filter(([name]) => !name.startsWith("__MACOSX/"))
     .slice(0, 20)
-    .map(([name, value]) => `Файл: ${name}
-${value}`);
+    .map(([name, value]) => `Файл: ${name}\n${value}`);
   if (!files.length) throw new Error("В ZIP не найдено поддерживаемых текстовых файлов.");
-  return files.join("
-
-");
+  return files.join("\n\n");
 }
 
 function extractTextFile(extension: string, dataUrl: string) {
@@ -241,14 +214,11 @@ export async function extractDocumentAttachments(messages: ChatMessage[]): Promi
             ? extractZip(file.data)
             : extractTextFile(extension, file.data);
       if (!extracted.trim()) throw new Error(`В файле «${file.filename}» нет доступного текста.`);
-      return `[Содержимое файла: ${file.filename}]
-${extracted.slice(0, MAX_EXTRACTED_CHARS)}`;
+      return `[Содержимое файла: ${file.filename}]\n${extracted.slice(0, MAX_EXTRACTED_CHARS)}`;
     }));
     output.push({
       ...message,
-      content: [message.content, ...documents].filter(Boolean).join("
-
-"),
+      content: [message.content, ...documents].filter(Boolean).join("\n\n"),
       files: undefined
     });
   }
