@@ -399,3 +399,13 @@ button:disabled{cursor:not-allowed}
 .theme-light .scroll-latest{background:#fff;color:#222;border-color:#bbb;box-shadow:0 5px 20px #0002}
 .theme-light .scroll-latest:hover{background:#eee}
 @media(max-width:700px){.scroll-latest{bottom:112px;padding:8px 12px;font-size:11px}}
+
+
+.thinking-panel{margin:0 0 12px;border:1px solid #303030;border-radius:10px;background:#111;overflow:hidden;color:#aaa}
+.thinking-panel summary{display:flex;align-items:center;gap:8px;padding:9px 11px;color:#ddd;font-size:11px;font-weight:650;cursor:pointer;list-style:none}
+.thinking-panel summary::-webkit-details-marker{display:none}
+.thinking-panel summary span{margin-left:auto;color:#888;font-size:10px;font-weight:400}
+.thinking-panel p{margin:0;padding:0 11px 10px;color:#888;font-size:10px;line-height:1.55}
+.theme-light .thinking-panel{background:#f8f8f8;border-color:#ddd}
+.theme-light .thinking-panel summary{color:#333}
+.theme-light .thinking-panel p{color:#666}
