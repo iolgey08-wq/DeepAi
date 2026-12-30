@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatWebSearchContext, parseBingRss, searchWeb } from "./web-search.js";
+import { formatWebSearchContext, parseBingRss, searchWeb, shouldUseWebSearch } from "./web-search.js";
 
 test("parses and sanitizes Bing RSS results", () => {
   const xml = `<?xml version="1.0"?><rss><channel>
@@ -67,4 +67,12 @@ test("handles invalid numeric XML entities without throwing", () => {
   );
   assert.equal(results.length, 1);
   assert.match(results[0].title, /Broken/);
+});
+
+
+test("automatically enables web search for current-events questions", () => {
+  assert.equal(shouldUseWebSearch("Последние новости о новых видеокартах NVIDIA"), true);
+  assert.equal(shouldUseWebSearch("Что нового вышло на этой неделе?"), true);
+  assert.equal(shouldUseWebSearch("Compare RTX 5090 and RTX 4090"), false);
+  assert.equal(shouldUseWebSearch("обычный вопрос", true), true);
 });
