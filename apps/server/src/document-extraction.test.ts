@@ -322,3 +322,18 @@ test("extracts macro-enabled Word, Excel and PowerPoint OpenXML documents", asyn
   assert.match(result[0].content, /Текст PPTM/);
 });
 
+
+
+test("preserves repeated rows in ODS spreadsheets", async () => {
+  const archive = storedZip([{
+    name: "content.xml",
+    content: '<office:document-content><table:table><table:table-row table:number-rows-repeated="2"><table:table-cell office:value-type="string"><text:p>Повторяемая строка</text:p></table:table-cell></table:table-row></table:table></office:document-content>'
+  }]);
+  const result = await extractDocumentAttachments([{
+    role: "user",
+    content: "Прочитай таблицу",
+    files: [{ filename: "repeat.ods", data: "data:application/vnd.oasis.opendocument.spreadsheet;base64," + archive }]
+  }]);
+  assert.equal((result[0].content.match(/Повторяемая строка/g) ?? []).length, 2);
+});
+
