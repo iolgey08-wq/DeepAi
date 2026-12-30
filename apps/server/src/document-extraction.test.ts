@@ -298,3 +298,27 @@ test("resolves normalized relative XLSX worksheet relationship targets", async (
   assert.match(result[0].content, /Связь работает/);
 });
 
+
+
+test("extracts macro-enabled Word, Excel and PowerPoint OpenXML documents", async () => {
+  const word = storedZip([{ name: "word/document.xml", content: '<w:document><w:body><w:p><w:r><w:t>Текст DOCM</w:t></w:r></w:p></w:body></w:document>' }]);
+  const excel = storedZip([
+    { name: "xl/workbook.xml", content: '<workbook xmlns:r="r"><sheets><sheet name="Макросы" r:id="rId1"/></sheets></workbook>' },
+    { name: "xl/_rels/workbook.xml.rels", content: '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>' },
+    { name: "xl/worksheets/sheet1.xml", content: '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Текст XLSM</t></is></c></row></sheetData></worksheet>' }
+  ]);
+  const slides = storedZip([{ name: "ppt/slides/slide1.xml", content: '<p:sld><a:p><a:r><a:t>Текст PPTM</a:t></a:r></a:p></p:sld>' }]);
+  const result = await extractDocumentAttachments([{
+    role: "user",
+    content: "Прочитай",
+    files: [
+      { filename: "report.docm", data: "data:application/vnd.ms-word.document.macroEnabled.12;base64," + word },
+      { filename: "book.xlsm", data: "data:application/vnd.ms-excel.sheet.macroEnabled.12;base64," + excel },
+      { filename: "slides.pptm", data: "data:application/vnd.ms-powerpoint.presentation.macroEnabled.12;base64," + slides }
+    ]
+  }]);
+  assert.match(result[0].content, /Текст DOCM/);
+  assert.match(result[0].content, /Текст XLSM/);
+  assert.match(result[0].content, /Текст PPTM/);
+});
+
