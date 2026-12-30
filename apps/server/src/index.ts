@@ -1074,10 +1074,11 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   const searchQuery = buildContextualSearchQuery(preparedMessages);
   const webSearchRequested = shouldUseWebSearch(searchQuery, parsed.data.webSearch);
   if (webSearchRequested) {
+    const searchStartedAt = Date.now();
     try {
       const results = await searchWeb(searchQuery);
       webContext = formatWebSearchContext(results);
-      console.info(JSON.stringify({ level: "info", scope: "web-search.completed", requestId: res.locals.requestId, resultCount: results.length, automatic: !parsed.data.webSearch }));
+      console.info(JSON.stringify({ level: "info", scope: "web-search.completed", requestId: res.locals.requestId, resultCount: results.length, durationMs: Date.now() - searchStartedAt, automatic: !parsed.data.webSearch }));
     } catch (error) {
       logRequestError("web-search", error, res.locals.requestId, "warn");
       webContext = formatWebSearchContext([]);
@@ -1139,10 +1140,11 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   const searchQuery = buildContextualSearchQuery(preparedStreamMessages);
   const webSearchRequested = shouldUseWebSearch(searchQuery, parsed.data.webSearch);
   if (webSearchRequested) {
+    const searchStartedAt = Date.now();
     try {
       const results = await searchWeb(searchQuery);
       webContext = formatWebSearchContext(results);
-      console.info(JSON.stringify({ level: "info", scope: "web-search.completed", requestId: res.locals.requestId, resultCount: results.length, automatic: !parsed.data.webSearch }));
+      console.info(JSON.stringify({ level: "info", scope: "web-search.completed", requestId: res.locals.requestId, resultCount: results.length, durationMs: Date.now() - searchStartedAt, automatic: !parsed.data.webSearch }));
     } catch (error) {
       logRequestError("web-search", error, res.locals.requestId, "warn");
       webContext = formatWebSearchContext([]);
