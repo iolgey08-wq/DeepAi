@@ -33,7 +33,7 @@ const SEARCH_SYNONYMS: Record<string, string[]> = {
 };
 
 function relevantResults(query: string, results: WebSearchResult[]) {
-  const tokens = (query.toLowerCase().match(/[\\p{L}\\p{N}]+/gu) ?? [])
+  const tokens = (query.toLowerCase().match(/[a-z0-9а-яё]+/giu) ?? [])
     .filter((token) => token.length >= 3 && !SEARCH_STOP_WORDS.has(token));
   if (!tokens.length) return results;
   const terms = new Set(tokens);
