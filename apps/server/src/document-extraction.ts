@@ -264,6 +264,17 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
       const label = sheetNames.get(name) ?? `Лист ${index + 1}`;
       return `${label}\n${rows.join("\n")}`;
     }).join("\n\n");
+    if (extension === "xlsx") {
+      const charts = [...entries.entries()]
+        .filter(([name]) => /^xl\/charts\/chart\d+\.xml$/u.test(name))
+        .sort(([a], [b]) => Number(a.match(/chart(\d+)/u)?.[1]) - Number(b.match(/chart(\d+)/u)?.[1]))
+        .map(([name, xml], index) => {
+          const title = [...xml.matchAll(/<c:t>([\s\S]*?)<\/c:t>/giu)].map((match) => decodeXml(match[1])).filter(Boolean).join(" ");
+          const values = [...xml.matchAll(/<c:(?:v|f)>([\s\S]*?)<\/c:(?:v|f)>/giu)].map((match) => decodeXml(match[1])).filter(Boolean);
+          return values.length ? `Диаграмма ${index + 1}${title ? " — " + title : ""}: ${values.join(" | ")}` : "";
+        }).filter(Boolean);
+      if (charts.length) result += "\n\n" + charts.join("\n");
+    }
   }
   if (!result.trim()) throw new Error(`В файле ${extension.toUpperCase()} не найден доступный текст.`);
   return result;
