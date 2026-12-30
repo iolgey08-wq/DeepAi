@@ -184,6 +184,19 @@ test("does not rewrite standalone search questions", () => {
   );
 });
 
+test("recognizes natural price questions in Russian and English", async () => {
+  for (const query of ["По какой цене продаётся RTX 5090?", "How much is the RTX 5090?"]) {
+    const results = await searchWeb(query, async () => new Response(
+      `<rss>
+        <item><title>RTX 5090 retail listing</title><link>https://example.com/retail</link><description>Available now for €2,499.</description></item>
+        <item><title>RTX 5090 gaming review</title><link>https://example.com/review</link><description>Performance benchmarks and gaming results.</description></item>
+      </rss>`,
+      { status: 200 }
+    ));
+    assert.deepEqual(results.map((result) => result.url), ["https://example.com/retail"]);
+  }
+});
+
 test("accepts numeric currency prices even when price words are absent", async () => {
   for (const [currency, amount] of [["€", "2,499"], ["$", "1,999"], ["£", "1,799"]]) {
     const results = await searchWeb("цена RTX 5090", async () => new Response(
