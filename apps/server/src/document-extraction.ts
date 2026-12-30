@@ -268,9 +268,9 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
       .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
     result = sheets.map(([name, xml], index) => {
       if (extension === "ods") {
-        const rows = [...xml.matchAll(/<table:table-row\b[^>]*>([\s\S]*?)<\/table:table-row>/giu)].map((row) => {
+        const rows = [...xml.matchAll(/<table:table-row\b([^>]*)>([\s\S]*?)<\/table:table-row>/giu)].flatMap((row) => {
           const cells: string[] = [];
-          for (const cell of row[1].matchAll(/<table:table-cell\b([^>]*)>([\s\S]*?)<\/table:table-cell>/giu)) {
+          for (const cell of row[2].matchAll(/<table:table-cell\b([^>]*)>([\s\S]*?)<\/table:table-cell>/giu)) {
             const attrs = cell[1];
             const body = cell[2] ?? "";
             const repeated = Math.min(100, Number(/\bnumber-columns-repeated="(\d+)"/u.exec(attrs)?.[1] ?? 1));
@@ -281,7 +281,9 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
             const text = value ? xmlText(value) : "";
             for (let count = 0; count < repeated; count += 1) cells.push(text);
           }
-          return cells.join(" | ");
+          const line = cells.join(" | ");
+          const repeatedRows = Math.min(100, Number(/\bnumber-rows-repeated="(\d+)"/u.exec(row[1])?.[1] ?? 1));
+          return Array.from({ length: repeatedRows }, () => line);
         });
         return `Лист ${index + 1}\n${rows.join("\n")}`;
       }
