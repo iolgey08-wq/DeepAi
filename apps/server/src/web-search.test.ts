@@ -19,7 +19,7 @@ test("performs a bounded search request and formats source links", async () => {
   let requested = "";
   const results = await searchWeb("  current   news ", async (input) => {
     requested = String(input);
-    return new Response("<rss><item><title>News</title><link>https://news.example/</link><description>Fresh report</description></item></rss>", { status: 200 });
+    return new Response("<rss><item><title>Current News</title><link>https://news.example/</link><description>Fresh report</description></item></rss>", { status: 200 });
   });
   assert.match(requested, /format=rss/);
   assert.match(requested, /current\+news/);
