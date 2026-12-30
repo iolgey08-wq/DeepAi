@@ -8,7 +8,7 @@ function response(status: number, body: unknown, headers: Record<string, string>
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
 }
 
-test("calls Cloudflare FLUX.2 Klein 4B with server-side credentials and returns a clean PNG", async () => {
+test("calls Cloudflare FLUX.2 Klein 4B and reads the documented REST result.image envelope", async () => {
   let requestUrl = "";
   let requestInit: RequestInit | undefined;
   const result = await generateCloudflareImage({
@@ -16,7 +16,7 @@ test("calls Cloudflare FLUX.2 Klein 4B with server-side credentials and returns 
     fetchImpl: async (url, init) => {
       requestUrl = String(url);
       requestInit = init;
-      return response(200, { image: png });
+      return response(200, { success: true, result: { image: png } });
     }
   });
   assert.equal(requestUrl, `https://api.cloudflare.com/client/v4/accounts/account-123/ai/run/${CLOUDFLARE_IMAGE_MODEL}`);
@@ -27,6 +27,15 @@ test("calls Cloudflare FLUX.2 Klein 4B with server-side credentials and returns 
   assert.equal(form.get("width"), "1024");
   assert.equal(form.get("height"), "1024");
   assert.equal(new Headers(requestInit?.headers).get("content-type"), null);
+  assert.equal(result.contentType, "image/png");
+  assert.deepEqual(result.bytes, Buffer.from(png, "base64"));
+});
+
+test("also accepts a direct model image field", async () => {
+  const result = await generateCloudflareImage({
+    accountId: "account", apiToken: "token", prompt: "test",
+    fetchImpl: async () => response(200, { image: png })
+  });
   assert.equal(result.contentType, "image/png");
   assert.deepEqual(result.bytes, Buffer.from(png, "base64"));
 });
@@ -52,11 +61,10 @@ test("rejects invalid image payloads and non-image bytes", async () => {
   for (const encoded of ["not base64", Buffer.from("not an image").toString("base64")]) {
     await assert.rejects(() => generateCloudflareImage({
       accountId: "account", apiToken: "token", prompt: "test",
-      fetchImpl: async () => response(200, { image: encoded })
+      fetchImpl: async () => response(200, { result: { image: encoded } })
     }), ImageProviderError);
   }
 });
-
 
 test("passes English prompts through without invoking translation", async () => {
   let called = false;
