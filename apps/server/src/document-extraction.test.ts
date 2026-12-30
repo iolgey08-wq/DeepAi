@@ -222,3 +222,26 @@ test("extracts ODS rows and cell values without flattening the table", async () 
   assert.match(result[0].content, /Анна.*5/s);
 });
 
+
+test("extracts DOCX footnotes and PowerPoint speaker notes", async () => {
+  const docx = storedZip([
+    { name: "word/document.xml", content: '<w:document><w:body><w:p><w:r><w:t>Основной текст</w:t></w:r></w:p></w:body></w:document>' },
+    { name: "word/footnotes.xml", content: '<w:footnotes><w:footnote><w:p><w:r><w:t>Важная сноска</w:t></w:r></w:p></w:footnote></w:footnotes>' }
+  ]);
+  const pptx = storedZip([
+    { name: "ppt/slides/slide1.xml", content: '<p:sld><a:p><a:r><a:t>Заголовок слайда</a:t></a:r></a:p></p:sld>' },
+    { name: "ppt/notesSlides/notesSlide1.xml", content: '<p:notes><a:p><a:r><a:t>Комментарий докладчика</a:t></a:r></a:p></p:notes>' }
+  ]);
+  const result = await extractDocumentAttachments([{
+    role: "user",
+    content: "Изучи материалы",
+    files: [
+      { filename: "report.docx", data: "data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64," + docx },
+      { filename: "slides.pptx", data: "data:application/vnd.openxmlformats-officedocument.presentationml.presentation;base64," + pptx }
+    ]
+  }]);
+  assert.match(result[0].content, /Основной текст/);
+  assert.match(result[0].content, /Важная сноска/);
+  assert.match(result[0].content, /Заголовок слайда/);
+  assert.match(result[0].content, /Комментарий докладчика/);
+});
