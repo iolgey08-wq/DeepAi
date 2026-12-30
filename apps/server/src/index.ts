@@ -23,7 +23,7 @@ import { generateCloudflareImage, ImageProviderError, prepareImagePrompt } from 
 import { extractDocumentAttachments } from "./document-extraction.js";
 import { preferenceSchema } from "./preferences-validation.js";
 import { createWebOwnerKey } from "./web-owner-key.js";
-import { formatWebSearchContext, searchWeb } from "./web-search.js";
+import { formatWebSearchContext, searchWeb, shouldUseWebSearch } from "./web-search.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -1071,10 +1071,17 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Не удалось прочитать документ." }); }
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
   let webContext = "";
-  if (parsed.data.webSearch) {
-    const query = [...preparedMessages].reverse().find((message) => message.role === "user")?.content ?? "";
-    try { webContext = formatWebSearchContext(await searchWeb(query)); }
-    catch (error) { logRequestError("web-search", error, res.locals.requestId, "warn"); webContext = formatWebSearchContext([]); }
+  const searchQuery = [...preparedMessages].reverse().find((message) => message.role === "user")?.content ?? "";
+  const webSearchRequested = shouldUseWebSearch(searchQuery, parsed.data.webSearch);
+  if (webSearchRequested) {
+    try {
+      const results = await searchWeb(searchQuery);
+      webContext = formatWebSearchContext(results);
+      console.info(JSON.stringify({ level: "info", scope: "web-search.completed", requestId: res.locals.requestId, resultCount: results.length, automatic: !parsed.data.webSearch }));
+    } catch (error) {
+      logRequestError("web-search", error, res.locals.requestId, "warn");
+      webContext = formatWebSearchContext([]);
+    }
   }
   const thinkingSummaryInstruction = "";
   const providerContext = [webContext, thinkingSummaryInstruction].filter(Boolean).join("\n\n");
@@ -1129,10 +1136,17 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Не удалось прочитать документ." }); }
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.prepared", requestId: res.locals.requestId, elapsedMs: Date.now() - requestStartedAt, messageCount: preparedStreamMessages.length, attachmentCount: parsed.data.messages.reduce((total, message) => total + (message.files?.length ?? 0), 0) }));
   let webContext = "";
-  if (parsed.data.webSearch) {
-    const query = [...preparedStreamMessages].reverse().find((message) => message.role === "user")?.content ?? "";
-    try { webContext = formatWebSearchContext(await searchWeb(query)); }
-    catch (error) { logRequestError("web-search", error, res.locals.requestId, "warn"); webContext = formatWebSearchContext([]); }
+  const searchQuery = [...preparedStreamMessages].reverse().find((message) => message.role === "user")?.content ?? "";
+  const webSearchRequested = shouldUseWebSearch(searchQuery, parsed.data.webSearch);
+  if (webSearchRequested) {
+    try {
+      const results = await searchWeb(searchQuery);
+      webContext = formatWebSearchContext(results);
+      console.info(JSON.stringify({ level: "info", scope: "web-search.completed", requestId: res.locals.requestId, resultCount: results.length, automatic: !parsed.data.webSearch }));
+    } catch (error) {
+      logRequestError("web-search", error, res.locals.requestId, "warn");
+      webContext = formatWebSearchContext([]);
+    }
   }
   const thinkingSummaryInstruction = "";
   const providerContext = [webContext, thinkingSummaryInstruction].filter(Boolean).join("\n\n");
