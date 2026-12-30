@@ -50,7 +50,7 @@ function relevantResults(query: string, results: WebSearchResult[]) {
     .filter((token) => token.length >= 3 && !SEARCH_STOP_WORDS.has(token)))];
   if (!tokens.length) return results;
   const groups = tokens.map((token) => [token, ...(SEARCH_SYNONYMS[token] ?? [])]);
-  const minimumMatches = Math.min(3, Math.max(1, Math.ceil(groups.length * 0.5)));
+  const minimumMatches = Math.min(3, Math.max(1, Math.ceil(groups.length * 0.6)));
   return results
     .map((result) => {
       const haystack = `${result.title} ${result.snippet}`.toLowerCase();
