@@ -5,8 +5,16 @@ function decodeXml(value: string) {
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_match, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([\da-f]+);/gi, (_match, code: string) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (_match, code: string) => {
+      const point = Number(code);
+      return Number.isInteger(point) && point >= 0 && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff)
+        ? String.fromCodePoint(point) : " ";
+    })
+    .replace(/&#x([\da-f]+);/gi, (_match, code: string) => {
+      const point = Number.parseInt(code, 16);
+      return Number.isInteger(point) && point >= 0 && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff)
+        ? String.fromCodePoint(point) : " ";
+    })
     .replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 }
 
@@ -33,15 +41,21 @@ const SEARCH_SYNONYMS: Record<string, string[]> = {
 };
 
 function relevantResults(query: string, results: WebSearchResult[]) {
-  const tokens = (query.toLowerCase().match(/[a-z0-9а-яё]+/giu) ?? [])
-    .filter((token) => token.length >= 3 && !SEARCH_STOP_WORDS.has(token));
+  const tokens = [...new Set((query.toLowerCase().match(/[a-z0-9а-яё]+/giu) ?? [])
+    .filter((token) => token.length >= 3 && !SEARCH_STOP_WORDS.has(token)))];
   if (!tokens.length) return results;
-  const terms = new Set(tokens);
-  for (const token of tokens) for (const synonym of SEARCH_SYNONYMS[token] ?? []) terms.add(synonym);
-  return results.filter((result) => {
-    const haystack = `${result.title} ${result.snippet}`.toLowerCase();
-    return [...terms].some((term) => haystack.includes(term));
-  });
+  const groups = tokens.map((token) => [token, ...(SEARCH_SYNONYMS[token] ?? [])]);
+  const minimumMatches = Math.min(2, Math.max(1, Math.ceil(groups.length * 0.35)));
+  return results
+    .map((result) => {
+      const haystack = `${result.title} ${result.snippet}`.toLowerCase();
+      const matchedGroups = groups.filter((terms) => terms.some((term) => haystack.includes(term))).length;
+      const titleMatches = groups.filter((terms) => terms.some((term) => result.title.toLowerCase().includes(term))).length;
+      return { result, score: matchedGroups + titleMatches * 0.5, matchedGroups };
+    })
+    .filter((item) => item.matchedGroups >= minimumMatches)
+    .sort((left, right) => right.score - left.score)
+    .map((item) => item.result);
 }
 
 export function parseBingRss(xml: string, maxResults = 5): WebSearchResult[] {
@@ -75,8 +89,30 @@ export async function searchWeb(query: string, fetcher: typeof fetch = fetch): P
       signal: controller.signal
     });
     if (!response.ok) throw new Error(`Web search returned HTTP ${response.status}`);
-    const xml = await response.text();
-    if (xml.length > 1_000_000) throw new Error("Web search response is too large");
+    let xml = "";
+    if (response.body) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let bytesRead = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          bytesRead += value.byteLength;
+          if (bytesRead > 1_000_000) {
+            await reader.cancel();
+            throw new Error("Web search response is too large");
+          }
+          xml += decoder.decode(value, { stream: true });
+        }
+        xml += decoder.decode();
+      } finally {
+        reader.releaseLock();
+      }
+    } else {
+      xml = await response.text();
+      if (new TextEncoder().encode(xml).byteLength > 1_000_000) throw new Error("Web search response is too large");
+    }
     return relevantResults(normalized, parseBingRss(xml, 10)).slice(0, 5);
   } finally {
     clearTimeout(timeout);
