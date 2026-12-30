@@ -198,7 +198,7 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
       if (extension === "ods") {
         const rows = [...xml.matchAll(/<table:table-row\b[^>]*>([\s\S]*?)<\/table:table-row>/giu)].map((row) => {
           const cells: string[] = [];
-          for (const cell of row[1].matchAll(/<table:table-cell\b([^>]*?)(?:\/?>)([\s\S]*?)(?:<\/table:table-cell>)?/giu)) {
+          for (const cell of row[1].matchAll(/<table:table-cell\b([^>]*)>([\s\S]*?)<\/table:table-cell>/giu)) {
             const attrs = cell[1];
             const body = cell[2] ?? "";
             const repeated = Math.min(100, Number(/\bnumber-columns-repeated="(\d+)"/u.exec(attrs)?.[1] ?? 1));
