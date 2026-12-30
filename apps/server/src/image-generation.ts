@@ -61,6 +61,7 @@ export async function generateCloudflareImage(input: {
     success?: unknown;
     errors?: Array<{ message?: unknown }>;
     image?: unknown;
+    result?: { image?: unknown } | unknown;
   } | null;
 
   if (!response.ok || payload?.success === false) {
@@ -75,7 +76,12 @@ export async function generateCloudflareImage(input: {
     throw new ImageProviderError(message, statusCode, retryAfterSeconds);
   }
 
-  const encoded = payload?.image;
+  // Cloudflare's REST API wraps model output in { result: { image } }.
+  // Some compatible responses expose the model output directly as { image }.
+  const result = payload?.result && typeof payload.result === "object"
+    ? (payload.result as { image?: unknown }).image
+    : undefined;
+  const encoded = result ?? payload?.image;
   if (typeof encoded !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length % 4 !== 0) {
     throw new ImageProviderError("Cloudflare вернул изображение в неизвестном формате.", 502);
   }
