@@ -38,7 +38,7 @@ function xmlText(xml: string) {
     .replace(/<\/a:tr\s*>/giu, "\n")
     .replace(/<\/a:tc\s*>/giu, "\t")
     .replace(/<[^>]+>/gu, " ")
-    .replace(/[ \t]+/gu, " ")
+    .replace(/ +/gu, " ")
     .replace(/ *\n */gu, "\n")
     .replace(/\n{3,}/gu, "\n\n")
     .trim());
