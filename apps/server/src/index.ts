@@ -1013,7 +1013,7 @@ app.get("/api/capabilities", requireAccess, (_req, res) => {
     attachments: {
       maxTotalDecodedBytesPerRequest: 32 * 1024 * 1024,
       images: { enabled: false, mimeTypes: [], maxPerMessage: 0, maxBytesEach: 0 },
-      files: { enabled: true, mimeTypes: ["application/pdf", "text/plain"], extensions: ["pdf", "txt"], maxPerMessage: 2, maxBytesEach: 4 * 1024 * 1024 },
+      files: { enabled: true, mimeTypes: ["application/pdf", "text/plain", "application/rtf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.oasis.opendocument.text", "application/oasis.opendocument.spreadsheet", "application/vnd.oasis.opendocument.presentation", "text/csv", "text/markdown", "application/json", "application/xml", "text/html", "application/zip"], extensions: ["pdf", "txt", "rtf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "csv", "tsv", "md", "json", "xml", "html", "htm", "yaml", "yml", "zip", "py", "js", "jsx", "ts", "tsx", "css", "sql", "java", "c", "h", "cpp", "hpp", "go", "rs", "sh", "toml", "ini"], maxPerMessage: 4, maxBytesEach: 4 * 1024 * 1024 },
       audio: { enabled: false, mimeTypes: [], maxPerMessage: 0, maxBytesEach: 0 },
       video: { enabled: false, mimeTypes: [], maxPerRequest: 0, maxBytesEach: 0 }
     },
@@ -1113,7 +1113,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   }
   if (!ai) return res.status(503).json({ error: "No AI provider API key is configured on the server" });
   if (sendProviderCooldown(res)) return;
-  if (parsed.data.webSearch || parsed.data.codeInterpreter || parsed.data.messages.some((m) => m.images?.length || m.audio || m.video)) return res.status(501).json({ error: "Сейчас доступны текст и документы PDF/TXT; изображения, аудио, видео и инструменты пока отключены." });
+  if (parsed.data.webSearch || parsed.data.codeInterpreter || parsed.data.messages.some((m) => m.images?.length || m.audio || m.video)) return res.status(501).json({ error: "Сейчас доступны текстовые документы, таблицы, презентации, код и ZIP-архивы; изображения, аудио, видео и инструменты пока отключены." });
   let preparedStreamMessages: ChatMessage[];
   try { preparedStreamMessages = await extractDocumentAttachments(parsed.data.messages); }
   catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Не удалось прочитать документ." }); }
