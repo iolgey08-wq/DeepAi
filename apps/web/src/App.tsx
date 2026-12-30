@@ -788,8 +788,9 @@ _Ошибка: ${reason}_` : `Не получилось получить отв�
         setAttachmentError("Этот формат пока не поддерживается. Можно прикреплять документы, таблицы, презентации, текстовые файлы, код и ZIP-архивы.");
         continue;
       }
-      if (file.size > 4 * 1024 * 1024) {
-        setAttachmentError("Размер одного вложения не должен превышать 4 МиБ.");
+      const maxFileSize = extension === "apk" || extension === "exe" ? 16 * 1024 * 1024 : 4 * 1024 * 1024;
+      if (file.size > maxFileSize) {
+        setAttachmentError(`Размер ${file.name} превышает лимит ${extension === "apk" || extension === "exe" ? "16" : "4"} МиБ.`);
         continue;
       }
       if (isDocument && documentCount >= 4) {
