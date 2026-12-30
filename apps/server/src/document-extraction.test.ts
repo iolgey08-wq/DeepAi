@@ -179,14 +179,14 @@ function storedZip(entries: Array<{ name: string; content: string }>) {
 test("extracts text from a DOCX OpenXML archive", async () => {
   const archive = storedZip([{
     name: "word/document.xml",
-    content: '<w:document xmlns:w="x"><w:body><w:p><w:r><w:t>Привет из DOCX</w:t></w:r></w:p></w:body></w:document>'
+    content: '<w:document xmlns:w="x"><w:body><w:p><w:r><w:t>Привет из DOCX</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Имя</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Оценка</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>'
   }]);
   const result = await extractDocumentAttachments([{
     role: "user",
     content: "Прочитай документ",
     files: [{ filename: "report.docx", data: "data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64," + archive }]
   }]);
-  assert.match(result[0].content, /Привет из DOCX/);
+  assert.match(result[0].content, /Привет из DOCX/);\n  assert.match(result[0].content, /Имя.*Оценка/s);
 });
 
 test("preserves XLSX sheet names, cell references, shared strings and formulas", async () => {
