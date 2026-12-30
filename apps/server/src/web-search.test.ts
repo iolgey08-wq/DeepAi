@@ -400,3 +400,15 @@ test("matches Russian hardware specification terms in English results", async ()
     assert.equal(results.length, 1, `Expected a matching technical-specification result for: ${query}`);
   }
 });
+
+
+test("rejects near-match products with a different numeric model identifier", async () => {
+  const results = await searchWeb("Samsung Galaxy S26 Ultra release date", async () => new Response(
+    `<rss>
+      <item><title>Samsung Galaxy S26 Ultra launch date</title><link>https://example.com/s26</link><description>Release schedule for Galaxy S26 Ultra.</description></item>
+      <item><title>Samsung Galaxy S25 Ultra launch date</title><link>https://example.com/s25</link><description>Release schedule for Galaxy S25 Ultra.</description></item>
+    </rss>`,
+    { status: 200 }
+  ));
+  assert.deepEqual(results.map((result) => result.url), ["https://example.com/s26"]);
+});
