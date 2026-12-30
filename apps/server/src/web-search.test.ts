@@ -30,3 +30,20 @@ test("performs a bounded search request and formats source links", async () => {
 test("returns no results for an empty query", async () => {
   assert.deepEqual(await searchWeb("   ", async () => { throw new Error("must not fetch"); }), []);
 });
+
+test("filters unrelated search results for a specific query", async () => {
+  const results = await searchWeb("последние новости о новых видеокартах NVIDIA", async () => new Response(
+    `<rss><item><title>Microsoft Intune device management</title><link>https://example.com/intune</link><description>Manage Windows devices.</description></item><item><title>NVIDIA RTX GPU release news</title><link>https://example.com/nvidia</link><description>New graphics cards and launch details.</description></item></rss>`,
+    { status: 200 }
+  ));
+  assert.equal(results.length, 1);
+  assert.match(results[0].title, /NVIDIA/);
+});
+
+test("returns no unrelated sources when none match the query", async () => {
+  const results = await searchWeb("NVIDIA RTX GPU release", async () => new Response(
+    `<rss><item><title>Microsoft Surface warranty support</title><link>https://example.com/surface</link><description>Service plans for Surface devices.</description></item></rss>`,
+    { status: 200 }
+  ));
+  assert.deepEqual(results, []);
+});
