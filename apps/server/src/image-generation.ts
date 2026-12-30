@@ -1,4 +1,4 @@
-export const CLOUDFLARE_IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
+export const CLOUDFLARE_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
 const CLOUDFLARE_IMAGE_TIMEOUT_MS = 120_000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
@@ -42,8 +42,14 @@ export async function generateCloudflareImage(input: {
   try {
     response = await (input.fetchImpl ?? fetch)(endpoint, {
       method: "POST",
-      headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ prompt: input.prompt, steps: 4 }),
+      headers: { Authorization: `Bearer ${apiToken}`, Accept: "application/json" },
+      body: (() => {
+        const form = new FormData();
+        form.set("prompt", input.prompt);
+        form.set("width", "1024");
+        form.set("height", "1024");
+        return form;
+      })(),
       signal: AbortSignal.timeout(CLOUDFLARE_IMAGE_TIMEOUT_MS)
     });
   } catch (error) {
@@ -54,7 +60,7 @@ export async function generateCloudflareImage(input: {
   const payload = await response.json().catch(() => null) as {
     success?: unknown;
     errors?: Array<{ message?: unknown }>;
-    result?: { image?: unknown };
+    image?: unknown;
   } | null;
 
   if (!response.ok || payload?.success === false) {
@@ -69,7 +75,7 @@ export async function generateCloudflareImage(input: {
     throw new ImageProviderError(message, statusCode, retryAfterSeconds);
   }
 
-  const encoded = payload?.result?.image;
+  const encoded = payload?.image;
   if (typeof encoded !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length % 4 !== 0) {
     throw new ImageProviderError("Cloudflare вернул изображение в неизвестном формате.", 502);
   }
@@ -84,7 +90,7 @@ export async function generateCloudflareImage(input: {
 
 
 /**
- * FLUX.1 Schnell follows English prompts more reliably. Translate only prompts
+ * FLUX.2 Klein follows detailed English prompts reliably. Translate only prompts
  * containing Cyrillic so ordinary English prompts do not spend chat-model quota.
  */
 export async function prepareImagePrompt(
@@ -92,10 +98,10 @@ export async function prepareImagePrompt(
   translate: (source: string) => Promise<string>
 ): Promise<{ prompt: string; translated: boolean }> {
   const source = prompt.trim();
-  if (!/[\\u0400-\\u04FF]/u.test(source)) return { prompt: source, translated: false };
+  if (!/[\u0400-\u04FF]/u.test(source)) return { prompt: source, translated: false };
 
   const translated = (await translate(source)).trim();
-  if (!translated || translated.length > 4_000 || /[\\u0400-\\u04FF]/u.test(translated)) {
+  if (!translated || translated.length > 4_000 || /[\u0400-\u04FF]/u.test(translated)) {
     throw new ImageProviderError("Не удалось корректно перевести описание. Попробуйте переформулировать запрос.", 502);
   }
   return { prompt: translated, translated: true };
