@@ -1,11 +1,14 @@
 import { inflateRawSync } from "node:zlib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { parseDoc, parsePpt, parseXls } from "@christophervr/ole2";
+import { createWorker } from "tesseract.js";
 import type { ChatMessage } from "./request-validation.js";
 
 const MAX_PDF_PAGES = 100;
 const MAX_EXTRACTED_CHARS = 120_000;
 const MAX_ARCHIVE_ENTRIES = 40;
 const MAX_ARCHIVE_ENTRY_BYTES = 2 * 1024 * 1024;
+let ocrWorkerPromise: ReturnType<typeof createWorker> | undefined;
 
 function decodeText(dataUrl: string) {
   const encoded = dataUrl.slice(dataUrl.indexOf(",") + 1);
@@ -233,6 +236,67 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
   return result;
 }
 
+
+async function extractImageText(dataUrl: string) {
+  const comma = dataUrl.indexOf(",");
+  const bytes = Buffer.from(dataUrl.slice(comma + 1), "base64");
+  try {
+    ocrWorkerPromise ??= createWorker("eng+rus");
+    const worker = await ocrWorkerPromise;
+    const result = await worker.recognize(bytes);
+    const text = result.data.text.trim();
+    if (!text) throw new Error("На изображении не удалось распознать текст.");
+    return text;
+  } catch (error) {
+    if (error instanceof Error && error.message === "На изображении не удалось распознать текст.") throw error;
+    ocrWorkerPromise = undefined;
+    throw new Error("Не удалось распознать текст на изображении. Попробуйте более чёткое фото.");
+  }
+}
+
+function extractLegacyOffice(extension: string, dataUrl: string) {
+  const bytes = new Uint8Array(Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64"));
+  if (extension === "doc") {
+    const document = parseDoc(bytes);
+    const paragraphs = document.stories.flatMap((story) => story.paragraphs.map((paragraph) => paragraph.text));
+    const text = paragraphs.join("\n").trim();
+    if (!text) throw new Error("В DOC не найден текст.");
+    return text;
+  }
+  if (extension === "xls") {
+    const workbook = parseXls(bytes);
+    const sections = workbook.sheets.slice(0, 8).map((sheet) => {
+      const rows: string[] = [];
+      for (let row = 0; row < 160; row += 1) {
+        const cells: string[] = [];
+        for (let col = 0; col < 40; col += 1) {
+          try {
+            const cell = sheet.cell(row, col) as { value?: unknown; formula?: string };
+            const value = cell.value;
+            const display = value === null || value === undefined ? "" : String(value);
+            const formula = cell.formula ? " [формула: " + cell.formula + "]" : "";
+            cells.push(display || formula ? String.fromCharCode(65 + (col % 26)) + (row + 1) + ": " + display + formula : "");
+          } catch { cells.push(""); }
+        }
+        const line = cells.filter(Boolean).join(" | ");
+        if (line) rows.push(line);
+      }
+      return (sheet.name || "Лист") + "\n" + rows.join("\n");
+    });
+    const text = sections.join("\n\n").trim();
+    if (!text) throw new Error("В XLS не найдены заполненные ячейки.");
+    return text;
+  }
+  const presentation = parsePpt(bytes);
+  const slides = presentation.slides.slice(0, 100).map((slide, index) => {
+    const texts = slide.texts.map((item) => item.text).filter(Boolean);
+    return "Слайд " + (index + 1) + "\n" + texts.join("\n");
+  });
+  const text = slides.join("\n\n").trim();
+  if (!text) throw new Error("В PPT не найден текст.");
+  return text;
+}
+
 function extractZip(dataUrl: string) {
   const entries = unzipTextEntries(dataUrl);
   const files = [...entries.entries()]
@@ -263,13 +327,17 @@ export async function extractDocumentAttachments(messages: ChatMessage[]): Promi
     }
     const documents = await Promise.all(message.files.map(async (file) => {
       const extension = file.filename.split(".").pop()?.toLowerCase() ?? "";
-      const extracted = extension === "pdf"
-        ? await extractPdf(file.data)
-        : ["docx", "xlsx", "pptx", "odt", "ods", "odp"].includes(extension)
-          ? extractOfficeArchive(extension, file.data)
-          : extension === "zip"
-            ? extractZip(file.data)
-            : extractTextFile(extension, file.data);
+      const extracted = ["png", "jpg", "jpeg", "webp"].includes(extension)
+        ? await extractImageText(file.data)
+        : ["doc", "xls", "ppt"].includes(extension)
+          ? extractLegacyOffice(extension, file.data)
+          : extension === "pdf"
+            ? await extractPdf(file.data)
+            : ["docx", "xlsx", "pptx", "odt", "ods", "odp"].includes(extension)
+              ? extractOfficeArchive(extension, file.data)
+              : extension === "zip"
+                ? extractZip(file.data)
+                : extractTextFile(extension, file.data);
       if (!extracted.trim()) throw new Error(`В файле «${file.filename}» нет доступного текста.`);
       return `[Содержимое файла: ${file.filename}]\n${extracted.slice(0, MAX_EXTRACTED_CHARS)}`;
     }));
