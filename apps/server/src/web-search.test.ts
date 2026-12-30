@@ -341,3 +341,31 @@ test("automatically enables web search for alternate price and release-date phra
   assert.equal(shouldUseWebSearch("What does a release date mean?"), false);
   assert.equal(shouldUseWebSearch("Что значит дата релиза?"), false);
 });
+
+
+test("matches Russian device categories to English-language search results", async () => {
+  const cases = [
+    ["новости о ноутбуках ASUS", "ASUS laptop announcement", "New ASUS notebook models announced."],
+    ["цена смартфона Samsung", "Samsung smartphone retail price", "Samsung mobile phone available for €899."],
+    ["последняя версия браузера Firefox", "Firefox browser latest version", "Mozilla browser version update released."]
+  ] as const;
+  for (const [query, title, description] of cases) {
+    const results = await searchWeb(query, async () => new Response(
+      `<rss><item><title>${title}</title><link>https://example.com/${encodeURIComponent(query)}</link><description>${description}</description></item></rss>`,
+      { status: 200 }
+    ));
+    assert.equal(results.length, 1, `Expected a relevant result for: ${query}`);
+  }
+});
+
+test("keeps exact product model tokens as required relevance signals", async () => {
+  const results = await searchWeb("Samsung Galaxy S26 Ultra release date", async () => new Response(
+    `<rss>
+      <item><title>Samsung Galaxy S26 Ultra launch date</title><link>https://example.com/s26-ultra</link><description>Release schedule for Galaxy S26 Ultra.</description></item>
+      <item><title>Samsung Galaxy S25 review</title><link>https://example.com/s25</link><description>Older Galaxy phone review and benchmarks.</description></item>
+    </rss>`,
+    { status: 200 }
+  ));
+  assert.equal(results.length, 1);
+  assert.match(results[0].title, /S26 Ultra/);
+});
