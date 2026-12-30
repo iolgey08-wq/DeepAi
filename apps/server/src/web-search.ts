@@ -132,6 +132,17 @@ export function formatWebSearchContext(results: WebSearchResult[]) {
   ].join("\n\n");
 }
 
+export function buildContextualSearchQuery(messages: Array<{ role: string; content: string }>) {
+  const userMessages = messages.filter((message) => message.role === "user" && message.content.trim());
+  const latest = userMessages.at(-1)?.content.trim() ?? "";
+  const previous = userMessages.at(-2)?.content.trim() ?? "";
+  if (!latest || !previous) return latest;
+  const words = latest.toLowerCase().match(/[a-z0-9а-яё]+/giu) ?? [];
+  const followUp = /^(?:а\\s+)?(?:они|он|она|это|эти|их|там|тогда|когда|сколько|какая|какие|цена|стоимость|в европе|в нидерландах|в россии|подробнее|почему|и что|что насч[её]т)/iu.test(latest);
+  if (!followUp || words.length > 7) return latest;
+  return `${previous.slice(0, 300)} — ${latest}`.slice(0, 500);
+}
+
 export function shouldUseWebSearch(query: string, explicitlyEnabled = false) {
   if (explicitlyEnabled) return true;
   const normalized = query.toLowerCase();
