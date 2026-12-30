@@ -265,3 +265,36 @@ test("extracts cached chart labels, values and formulas from XLSX", async () => 
   assert.match(result[0].content, /1250/);
   assert.match(result[0].content, /Sheet1!\$B\$2:\$B\$2/);
 });
+
+
+test("keeps DOCX sections on real line breaks instead of literal escape text", async () => {
+  const archive = storedZip([
+    { name: "word/document.xml", content: '<w:document><w:body><w:p><w:r><w:t>Первый абзац</w:t></w:r></w:p><w:p><w:r><w:t>Второй абзац</w:t></w:r></w:p></w:body></w:document>' },
+    { name: "word/footnotes.xml", content: '<w:footnotes><w:footnote><w:p><w:r><w:t>Сноска</w:t></w:r></w:p></w:footnote></w:footnotes>' }
+  ]);
+  const result = await extractDocumentAttachments([{
+    role: "user",
+    content: "Прочитай",
+    files: [{ filename: "paragraphs.docx", data: "data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64," + archive }]
+  }]);
+  assert.match(result[0].content, /Первый абзац\nВторой абзац/);
+  assert.match(result[0].content, /Основной текст:\n/);
+  assert.match(result[0].content, /Сноски:\n/);
+  assert.doesNotMatch(result[0].content, /\\\\n/);
+});
+
+test("resolves normalized relative XLSX worksheet relationship targets", async () => {
+  const archive = storedZip([
+    { name: "xl/workbook.xml", content: '<workbook xmlns:r="r"><sheets><sheet name="Итоги" r:id="rId1"/></sheets></workbook>' },
+    { name: "xl/_rels/workbook.xml.rels", content: '<Relationships><Relationship Id="rId1" Target="../xl/worksheets/sheet1.xml"/></Relationships>' },
+    { name: "xl/worksheets/sheet1.xml", content: '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Связь работает</t></is></c></row></sheetData></worksheet>' }
+  ]);
+  const result = await extractDocumentAttachments([{
+    role: "user",
+    content: "Проверь таблицу",
+    files: [{ filename: "relations.xlsx", data: "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64," + archive }]
+  }]);
+  assert.match(result[0].content, /Итоги/);
+  assert.match(result[0].content, /Связь работает/);
+});
+
