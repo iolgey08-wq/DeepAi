@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { generateCloudflareImage, ImageProviderError, CLOUDFLARE_IMAGE_MODEL } from "./image-generation.js";
+import { generateCloudflareImage, ImageProviderError, CLOUDFLARE_IMAGE_MODEL, prepareImagePrompt } from "./image-generation.js";
 
 const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]).toString("base64");
 
@@ -50,4 +50,32 @@ test("rejects invalid image payloads and non-image bytes", async () => {
       fetchImpl: async () => response(200, { success: true, result: { image: encoded } })
     }), ImageProviderError);
   }
+});
+
+
+test("passes English prompts through without invoking translation", async () => {
+  let called = false;
+  const result = await prepareImagePrompt("  A quiet forest at sunrise  ", async () => {
+    called = true;
+    return "should not be used";
+  });
+  assert.deepEqual(result, { prompt: "A quiet forest at sunrise", translated: false });
+  assert.equal(called, false);
+});
+
+test("translates Russian prompts before sending them to FLUX", async () => {
+  let received = "";
+  const result = await prepareImagePrompt("Кот в космическом шлеме на Луне", async (source) => {
+    received = source;
+    return "A cat wearing a space helmet on the Moon";
+  });
+  assert.equal(received, "Кот в космическом шлеме на Луне");
+  assert.deepEqual(result, { prompt: "A cat wearing a space helmet on the Moon", translated: true });
+});
+
+test("rejects an empty or untranslated Cyrillic prompt", async () => {
+  await assert.rejects(
+    () => prepareImagePrompt("Нарисуй красивый город", async () => "красивый город"),
+    (error: unknown) => error instanceof ImageProviderError && error.statusCode === 502
+  );
 });
