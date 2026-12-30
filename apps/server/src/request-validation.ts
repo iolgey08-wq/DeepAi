@@ -111,6 +111,7 @@ export const chatSchema = z.object({
   model: z.string().min(1).max(160).optional(),
   webSearch: z.boolean().optional(),
   codeInterpreter: z.boolean().optional(),
+  thinkingMode: z.boolean().optional(),
   messages: z.array(messageSchema).min(1).max(60)
 }).superRefine((payload, context) => {
   validateConversationAttachments(payload.messages, context);
