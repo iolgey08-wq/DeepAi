@@ -157,24 +157,60 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
     result = xmlText(get("content.xml"));
   } else if (extension === "xlsx" || extension === "ods") {
     const shared = extension === "xlsx"
-      ? [...get("xl/sharedStrings.xml").matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/giu)].map((match) => xmlText(match[1]))
+      ? [...get("xl/sharedStrings.xml").matchAll(/<si\\b[^>]*>([\\s\\S]*?)<\\/si>/giu)].map((match) => xmlText(match[1]))
       : [];
+    const sheetNames = new Map<string, string>();
+    if (extension === "xlsx") {
+      const rels = new Map([...get("xl/_rels/workbook.xml.rels").matchAll(/<Relationship\\b([^>]*)\\/?\\s*>/giu)]
+        .map((match) => {
+          const id = /\\bId="([^"]+)"/u.exec(match[1])?.[1] ?? "";
+          const target = /\\bTarget="([^"]+)"/u.exec(match[1])?.[1] ?? "";
+          return [id, target.startsWith("/") ? target.slice(1) : "xl/" + target.replace(/^\\.\\//u, "")] as const;
+        }));
+      for (const match of get("xl/workbook.xml").matchAll(/<sheet\\b([^>]*)\\/?\\s*>/giu)) {
+        const name = /\\bname="([^"]*)"/u.exec(match[1])?.[1];
+        const id = /\\br:id="([^"]+)"/u.exec(match[1])?.[1];
+        const target = id ? rels.get(id) : undefined;
+        if (name && target) sheetNames.set(target, decodeXml(name));
+      }
+    }
     const sheets = [...entries.entries()]
-      .filter(([name]) => extension === "xlsx" ? /^xl\/worksheets\/sheet\d+\.xml$/u.test(name) : /content\.xml$/u.test(name))
+      .filter(([name]) => extension === "xlsx" ? /^xl\\/worksheets\\/sheet\\d+\\.xml$/u.test(name) : /content\\.xml$/u.test(name))
       .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
     result = sheets.map(([name, xml], index) => {
-      if (extension === "ods") return xmlText(xml);
-      const rows = [...xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/giu)].map((row) =>
-        [...row[1].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/giu)].map((cell) => {
-          const type = /\bt="([^"]+)"/u.exec(cell[1])?.[1];
-          const value = /<v\b[^>]*>([\s\S]*?)<\/v>/iu.exec(cell[2])?.[1];
-          const inline = /<is\b[^>]*>([\s\S]*?)<\/is>/iu.exec(cell[2])?.[1];
+      if (extension === "ods") {
+        const rows = [...xml.matchAll(/<table:table-row\\b[^>]*>([\\s\\S]*?)<\\/table:table-row>/giu)].map((row) => {
+          const cells: string[] = [];
+          for (const cell of row[1].matchAll(/<table:table-cell\\b([^>]*?)(?:\\/?>)([\\s\\S]*?)(?:<\\/table:table-cell>)?/giu)) {
+            const attrs = cell[1];
+            const body = cell[2] ?? "";
+            const repeated = Math.min(100, Number(/\\bnumber-columns-repeated="(\\d+)"/u.exec(attrs)?.[1] ?? 1));
+            const value = /\\bstring-value="([^"]*)"/u.exec(attrs)?.[1]
+              ?? /<text:p\\b[^>]*>([\\s\\S]*?)<\\/text:p>/iu.exec(body)?.[1]
+              ?? /\\bvalue="([^"]*)"/u.exec(attrs)?.[1]
+              ?? "";
+            const text = value ? xmlText(value) : "";
+            for (let count = 0; count < repeated; count += 1) cells.push(text);
+          }
+          return cells.join(" | ");
+        });
+        return `Лист ${index + 1}\\n${rows.join("\\n")}`;
+      }
+      const rows = [...xml.matchAll(/<row\\b([^>]*)>([\\s\\S]*?)<\\/row>/giu)].map((row) =>
+        [...row[2].matchAll(/<c\\b([^>]*)>([\\s\\S]*?)<\\/c>/giu)].map((cell) => {
+          const type = /\\bt="([^"]+)"/u.exec(cell[1])?.[1];
+          const reference = /\\br="([^"]+)"/u.exec(cell[1])?.[1] ?? "";
+          const formula = /<f\\b[^>]*>([\\s\\S]*?)<\\/f>/iu.exec(cell[2])?.[1];
+          const value = /<v\\b[^>]*>([\\s\\S]*?)<\\/v>/iu.exec(cell[2])?.[1];
+          const inline = /<is\\b[^>]*>([\\s\\S]*?)<\\/is>/iu.exec(cell[2])?.[1];
           const raw = inline ? xmlText(inline) : value ? decodeXml(value) : "";
-          return type === "s" ? shared[Number(raw)] ?? raw : raw;
+          const resolved = type === "s" ? shared[Number(raw)] ?? raw : type === "b" ? (raw === "1" ? "TRUE" : "FALSE") : raw;
+          return `${reference ? reference + ": " : ""}${resolved}${formula ? ` [формула: ${decodeXml(formula)}]` : ""}`;
         }).join(" | ")
       );
-      return `Лист ${index + 1} (${name})\n${rows.join("\n")}`;
-    }).join("\n\n");
+      const label = sheetNames.get(name) ?? `Лист ${index + 1}`;
+      return `${label}\\n${rows.join("\\n")}`;
+    }).join("\\n\\n");
   }
   if (!result.trim()) throw new Error(`В файле ${extension.toUpperCase()} не найден доступный текст.`);
   return result;
