@@ -126,7 +126,7 @@ export async function searchWeb(query: string, fetcher: typeof fetch = fetch): P
       xml = await response.text();
       if (new TextEncoder().encode(xml).byteLength > 1_000_000) throw new Error("Web search response is too large");
     }
-    if (!xml.trim() || !/<(?:rss|rdf:RDF|feed)\\b/i.test(xml)) {
+    if (!xml.trim() || !/<(?:rss|rdf:RDF|feed)\b/i.test(xml)) {
       throw new Error("Web search returned an invalid RSS/XML response");
     }
     const parsedResults = parseBingRss(xml, 10);
