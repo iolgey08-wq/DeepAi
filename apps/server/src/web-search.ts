@@ -59,6 +59,7 @@ function relevantResults(query: string, results: WebSearchResult[]) {
       const hasPriceSignal = /\b(?:price|pricing|cost|priced|retail|msrp)\b|цен[аы]|стоимост|ценник/iu.test(haystack);
       const hasReleaseSignal = /\b(?:release|launch|date|schedule|window|when)\b|дат[ауы]|релиз|выход/iu.test(haystack);
       if ((wantsPrice && !hasPriceSignal) || (wantsReleaseDate && !hasReleaseSignal)) return { result, score: 0, matchedGroups: 0 };
+      const matchedGroups = groups.filter((terms) => terms.some((term) => haystack.includes(term))).length;
       const titleMatches = groups.filter((terms) => terms.some((term) => result.title.toLowerCase().includes(term))).length;
       return { result, score: matchedGroups + titleMatches * 0.5, matchedGroups };
     })
