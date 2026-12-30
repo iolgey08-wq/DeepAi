@@ -4,12 +4,31 @@ import { chatSchema, imageGenerationSchema, messageSchema } from "./request-vali
 
 const pdf = "data:application/pdf;base64,AAAA";
 const txt = "data:text/plain;base64,AAAA";
+const json = "data:application/json;base64,e30=";
+const csv = "data:text/csv;base64,YQ==";
+const md = "data:text/markdown;base64,SGVsbG8=";
+const js = "data:text/javascript;base64,YQ==";
 
-test("accepts text-only and supported PDF/TXT user messages", () => {
+test("accepts text-only and common document, spreadsheet, data and code attachments", () => {
   assert.equal(messageSchema.safeParse({ role: "user", content: "Hello" }).success, true);
   assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "report.pdf", data: pdf }] }).success, true);
   assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "документ.pdf", data: pdf }] }).success, true);
   assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "notes.txt", data: txt }] }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "notes.json", data: json }] }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "table.csv", data: csv }] }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "readme.md", data: md }] }).success, true);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "script.js", data: js }] }).success, true);
+  const office = [
+    ["report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ["book.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    ["slides.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    ["text.odt", "application/vnd.oasis.opendocument.text"],
+    ["sheet.ods", "application/vnd.oasis.opendocument.spreadsheet"],
+    ["deck.odp", "application/vnd.oasis.opendocument.presentation"]
+  ];
+  for (const [filename, mime] of office) {
+    assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename, data: `data:${mime};base64,AAAA` }] }).success, true, filename);
+  }
 });
 
 test("rejects images, audio, and video because they are not supported by this Qwen-only build", () => {
@@ -22,7 +41,7 @@ test("rejects invalid file names, MIME mismatches, and unsupported file types", 
   assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "../report.pdf", data: pdf }] }).success, false);
   assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "payload.exe", data: pdf }] }).success, false);
   assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "report.txt", data: pdf }] }).success, false);
-  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "notes.md", data: "data:text/markdown;base64,AAAA" }] }).success, false);
+  assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "notes.md", data: "data:text/markdown;base64,AAAA" }] }).success, true);
 });
 
 test("attachments are restricted to user messages and empty messages are rejected", () => {
@@ -37,7 +56,7 @@ test("chat payload enforces message count and latest-user-message constraints", 
   assert.equal(chatSchema.safeParse({ messages: Array.from({ length: 61 }, () => ({ role: "user", content: "x" })) }).success, false);
 });
 
-test("rejects malformed, non-canonical, and oversized Base64 PDF/TXT data", () => {
+test("rejects malformed, non-canonical, and oversized Base64 document data", () => {
   for (const data of ["data:application/pdf;base64,AAA", "data:application/pdf;base64,AA=A", "data:application/pdf;base64,AAAA====", "data:application/pdf;base64,AA$A"]) {
     assert.equal(messageSchema.safeParse({ role: "user", content: "Review", files: [{ filename: "report.pdf", data }] }).success, false, data);
   }
@@ -62,7 +81,7 @@ test("validates bounded image generation prompts", () => {
   assert.equal(imageGenerationSchema.safeParse({ prompt: 123 }).success, false);
 });
 
-test("enforces the combined decoded PDF/TXT attachment limit", () => {
+test("enforces the combined decoded attachment limit", () => {
   const maxFile = "data:application/pdf;base64," + Buffer.alloc(4 * 1024 * 1024).toString("base64");
   const extraFile = "data:text/plain;base64," + Buffer.alloc(1).toString("base64");
   const atLimit = Array.from({ length: 4 }, (_, index) => ({ role: "user" as const, content: `message ${index}`, files: [{ filename: "one.pdf", data: maxFile }, { filename: "two.pdf", data: maxFile }] }));
