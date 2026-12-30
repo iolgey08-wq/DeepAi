@@ -68,6 +68,18 @@ function relevantResults(query: string, results: WebSearchResult[]) {
     .map((item) => item.result);
 }
 
+function normalizeResultUrl(rawUrl: string) {
+  const parsed = new URL(rawUrl);
+  if (!["http:", "https:"].includes(parsed.protocol)) return null;
+  parsed.hash = "";
+  for (const key of [...parsed.searchParams.keys()]) {
+    if (/^(?:utm_[a-z0-9_]+|gclid|dclid|fbclid|msclkid|mc_cid|mc_eid)$/i.test(key)) {
+      parsed.searchParams.delete(key);
+    }
+  }
+  return parsed.toString();
+}
+
 export function parseBingRss(xml: string, maxResults = 5): WebSearchResult[] {
   const rssItems = xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) ?? [];
   const atomEntries = xml.match(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry>/gi) ?? [];
@@ -88,9 +100,8 @@ export function parseBingRss(xml: string, maxResults = 5): WebSearchResult[] {
     const publishedTimestamp = rawPublishedAt ? Date.parse(rawPublishedAt) : Number.NaN;
     const publishedAt = Number.isFinite(publishedTimestamp) ? new Date(publishedTimestamp).toISOString() : undefined;
     try {
-      const parsed = new URL(rawUrl);
-      if (!title || !snippet || !["http:", "https:"].includes(parsed.protocol)) continue;
-      const normalizedUrl = parsed.toString();
+      const normalizedUrl = normalizeResultUrl(rawUrl);
+      if (!title || !snippet || !normalizedUrl) continue;
       if (results.some((result) => result.url === normalizedUrl)) continue;
       results.push({ title, url: normalizedUrl, snippet, ...(publishedAt ? { publishedAt } : {}) });
     } catch { /* Ignore malformed search results. */ }
