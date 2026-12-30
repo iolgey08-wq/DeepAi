@@ -75,8 +75,12 @@ export function parseBingRss(xml: string, maxResults = 5): WebSearchResult[] {
   for (const item of [...rssItems, ...atomEntries]) {
     const isAtom = /^<entry\b/i.test(item);
     const title = tag(item, "title").slice(0, 240);
-    const linkTag = isAtom ? /<link\b([^>]*)\/?\s*>/i.exec(item)?.[1] ?? "" : "";
-    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(linkTag);
+    const atomLinks = isAtom ? [...item.matchAll(/<link\b([^>]*)\/?\s*>/gi)] : [];
+    const alternateLink = atomLinks.find((match) => {
+      const rel = /\brel\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(match[1]);
+      return !rel || (rel[1] ?? rel[2] ?? "alternate").toLowerCase() === "alternate";
+    });
+    const href = alternateLink ? /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(alternateLink[1]) : null;
     const rawUrl = isAtom ? decodeXml(href?.[1] ?? href?.[2] ?? "") : tag(item, "link");
     const snippet = tag(item, isAtom ? "summary" : "description").slice(0, 600)
       || (isAtom ? tag(item, "content").slice(0, 600) : "");
