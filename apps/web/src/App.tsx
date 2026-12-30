@@ -81,7 +81,7 @@ function loadLegacyMessages(): Message[] {
   } catch { return []; }
 }
 
-const SUPPORTED_FILE_EXTENSIONS = ["pdf", "txt", "rtf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "csv", "tsv", "md", "json", "xml", "html", "htm", "yaml", "yml", "zip", "py", "js", "jsx", "ts", "tsx", "css", "sql", "java", "c", "h", "cpp", "hpp", "go", "rs", "sh", "toml", "ini"];
+const SUPPORTED_FILE_EXTENSIONS = ["pdf", "txt", "rtf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "csv", "tsv", "md", "json", "xml", "html", "htm", "yaml", "yml", "zip", "py", "js", "jsx", "ts", "tsx", "css", "sql", "java", "c", "h", "cpp", "hpp", "go", "rs", "sh", "toml", "ini", "log", "env", "properties", "bat", "ps1", "php", "rb", "swift", "kt", "cs", "r", "tex", "vue", "svelte", "ipynb"];
 const OFFICE_FILE_MIMES: Record<string, string> = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
