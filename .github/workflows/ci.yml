@@ -1,5 +1,6 @@
 name: CI
 # Keep the document-extraction and attachment regression suite in the deployment gate.
+# Validate the latest fixes before Render auto-deploys.
 
 on:
   push:
