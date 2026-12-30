@@ -56,9 +56,9 @@ test("uses the Bing News RSS endpoint for news queries", async () => {
     requested = String(input);
     return new Response("<rss><item><title>Latest GPU news</title><link>https://news.example/gpu</link><description>Fresh report</description></item></rss>", { status: 200 });
   });
-  assert.match(requested, /\\/news\\/search/);
+  assert.match(requested, /\/news\/search/);
   assert.match(requested, /format=rss/);
-  assert.match(requested, /latest\\+GPU\\+news/);
+  assert.match(requested, /latest\+GPU\+news/);
   assert.equal(results.length, 1);
 });
 
@@ -68,8 +68,8 @@ test("uses the regular Bing RSS endpoint for non-news searches", async () => {
     requested = String(input);
     return new Response("<rss><item><title>GPU price</title><link>https://news.example/price</link><description>Retail price report</description></item></rss>", { status: 200 });
   });
-  assert.match(requested, /\\/search\\?/);
-  assert.doesNotMatch(requested, /\\/news\\/search/);
+  assert.match(requested, /\/search\?/);
+  assert.doesNotMatch(requested, /\/news\/search/);
 });
 
 test("unwraps Bing News tracking links to the publisher URL", () => {
