@@ -166,3 +166,17 @@ test("rejects oversized upstream responses", async () => {
     /response is too large/
   );
 });
+
+
+test("automatically enables web search for Russian price and release-date questions", () => {
+  assert.equal(shouldUseWebSearch("Сколько стоит RTX 5090?"), true);
+  assert.equal(shouldUseWebSearch("Какая стоимость нового процессора?"), true);
+  assert.equal(shouldUseWebSearch("Когда выйдут новые видеокарты NVIDIA?"), true);
+  assert.equal(shouldUseWebSearch("Когда появятся новые модели?"), true);
+  assert.equal(shouldUseWebSearch("Дата выхода следующего поколения GPU"), true);
+});
+
+test("automatically enables web search for English price and release-date questions", () => {
+  assert.equal(shouldUseWebSearch("How much does the RTX 5090 cost?"), true);
+  assert.equal(shouldUseWebSearch("When will the next GPU launch?"), true);
+});
