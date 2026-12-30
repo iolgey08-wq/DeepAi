@@ -30,6 +30,24 @@ function decodeXml(value: string) {
     .replace(/&apos;/gu, "'").replace(/&amp;/gu, "&");
 }
 
+function resolveArchivePath(baseFile: string, target: string) {
+  const combined = target.startsWith("/") ? target.slice(1) : `${baseFile.slice(0, baseFile.lastIndexOf("/") + 1)}${target}`;
+  const parts: string[] = [];
+  for (const part of combined.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") parts.pop();
+    else parts.push(part);
+  }
+  return parts.join("/");
+}
+
+function columnName(index: number) {
+  let value = index + 1;
+  let result = "";
+  while (value > 0) { value -= 1; result = String.fromCharCode(65 + value % 26) + result; value = Math.floor(value / 26); }
+  return result;
+}
+
 function xmlText(xml: string) {
   return decodeXml(xml
     .replace(/<!--[\s\S]*?-->/gu, " ")
@@ -82,6 +100,7 @@ async function extractPdf(dataUrl: string) {
     if (pdf.numPages > MAX_PDF_PAGES) throw new Error(`PDF содержит слишком много страниц (максимум ${MAX_PDF_PAGES}).`);
     const pages: string[] = [];
     let total = 0;
+    let scannedPages = 0;
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
@@ -100,8 +119,8 @@ async function extractPdf(dataUrl: string) {
       }
       let pageText = lines.sort((a, b) => b.y - a.y).map((entry) => entry.text).join("\n").replace(/[ \t]+/gu, " ").trim();
       if (!pageText) {
-        const scannedPages = pages.filter((entry) => entry.startsWith("[OCR]")).length;
-        if (scannedPages >= MAX_SCANNED_PDF_PAGES) throw new Error("В PDF слишком много страниц-сканов для OCR (максимум 10).");
+        scannedPages += 1;
+        if (scannedPages > MAX_SCANNED_PDF_PAGES) throw new Error("В PDF слишком много страниц-сканов для OCR (максимум 10).");
         const viewport = page.getViewport({ scale: 1.4 });
         const scale = Math.min(1, 1800 / viewport.width);
         const scaledViewport = page.getViewport({ scale: 1.4 * scale });
@@ -191,8 +210,8 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
     ];
     result = parts.map(([label, name]) => {
       const text = xmlText(get(name));
-      return text ? label + ":\\n" + text : "";
-    }).filter(Boolean).join("\\n\\n");
+      return text ? label + ":\n" + text : "";
+    }).filter(Boolean).join("\n\n");
   }
   else if (extension === "odt") result = xmlText(get("content.xml"));
   else if (extension === "pptx") {
@@ -235,7 +254,7 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
         .map((match) => {
           const id = /\bId="([^"]+)"/u.exec(match[1])?.[1] ?? "";
           const target = /\bTarget="([^"]+)"/u.exec(match[1])?.[1] ?? "";
-          return [id, target.startsWith("/") ? target.slice(1) : "xl/" + target.replace(/^\.\//u, "")] as const;
+          return [id, resolveArchivePath("xl/workbook.xml", target)] as const;
         }));
       for (const match of get("xl/workbook.xml").matchAll(/<sheet\b([^>]*)\/?\s*>/giu)) {
         const name = /\bname="([^"]*)"/u.exec(match[1])?.[1];
@@ -336,7 +355,7 @@ function extractLegacyOffice(extension: string, dataUrl: string) {
             const value = cell.value;
             const display = value === null || value === undefined ? "" : String(value);
             const formula = cell.formula ? " [формула: " + cell.formula + "]" : "";
-            cells.push(display || formula ? String.fromCharCode(65 + (col % 26)) + (row + 1) + ": " + display + formula : "");
+            cells.push(display || formula ? columnName(col) + (row + 1) + ": " + display + formula : "");
           } catch { cells.push(""); }
         }
         const line = cells.filter(Boolean).join(" | ");
