@@ -1076,7 +1076,7 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
     try { webContext = formatWebSearchContext(await searchWeb(query)); }
     catch (error) { logRequestError("web-search", error, res.locals.requestId, "warn"); webContext = formatWebSearchContext([]); }
   }
-  const thinkingSummaryInstruction = parsed.data.thinkingMode ? "For this answer, begin with exactly one <deepai_summary>...</deepai_summary> block containing a concise user-facing summary of the approach (1–3 short sentences or bullets). Describe only the high-level method or checks; do not reveal private chain-of-thought, hidden deliberations, or token-by-token reasoning. After the closing tag, provide the full final answer." : "";
+  const thinkingSummaryInstruction = "";
   const providerContext = [webContext, thinkingSummaryInstruction].filter(Boolean).join("\n\n");
   const systemInstructions = getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (providerContext ? "\n\n" + providerContext : "");
   const fittedContext = fitConversationToInputBudget(preparedMessages, providerInputTokenLimit, systemInstructions);
@@ -1134,7 +1134,7 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
     try { webContext = formatWebSearchContext(await searchWeb(query)); }
     catch (error) { logRequestError("web-search", error, res.locals.requestId, "warn"); webContext = formatWebSearchContext([]); }
   }
-  const thinkingSummaryInstruction = parsed.data.thinkingMode ? "For this answer, begin with exactly one <deepai_summary>...</deepai_summary> block containing a concise user-facing summary of the approach (1–3 short sentences or bullets). Describe only the high-level method or checks; do not reveal private chain-of-thought, hidden deliberations, or token-by-token reasoning. After the closing tag, provide the full final answer." : "";
+  const thinkingSummaryInstruction = "";
   const providerContext = [webContext, thinkingSummaryInstruction].filter(Boolean).join("\n\n");
   const systemInstructions = getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (providerContext ? "\n\n" + providerContext : "");
   const fitted = fitConversationToInputBudget(preparedStreamMessages, providerInputTokenLimit, systemInstructions);
@@ -1165,10 +1165,12 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   try {
     const stream = await ai.chat.completions.create({ model, messages: toProviderMessages(fitted.messages, providerContext), max_tokens: reservation.outputTokens, stream: true, stream_options: { include_usage: true }, ...getGroqReasoningOptions(fitted.messages, parsed.data.thinkingMode) } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming, { signal: controller.signal, maxRetries: 0 });
     let inputTokens: number | undefined, outputTokens: number | undefined;
+    let streamedText = "";
     for await (const chunk of stream) {
       if (res.destroyed) break;
       const delta = chunk.choices[0]?.delta?.content;
       if (typeof delta === "string" && delta) {
+        streamedText += delta;
         if (!firstTokenLogged) {
           firstTokenLogged = true;
           clearTimeout(firstTokenTimeout);
@@ -1178,8 +1180,18 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
       }
       if (chunk.usage) { inputTokens = chunk.usage.prompt_tokens; outputTokens = chunk.usage.completion_tokens; }
     }
+    if (!streamedText.trim() && parsed.data.thinkingMode && !res.destroyed) {
+      console.warn(JSON.stringify({ level: "warn", scope: "chat.stream.empty_reasoning_fallback", requestId: res.locals.requestId }));
+      const fallback = await generateReply(fitted.messages, reservation.outputTokens, controller.signal, model, webContext, false);
+      if (fallback.text.trim()) {
+        streamedText = fallback.text;
+        res.write(`data: ${JSON.stringify({ delta: fallback.text })}\n\n`);
+        inputTokens = fallback.usage?.input_tokens ?? inputTokens;
+        outputTokens = fallback.usage?.output_tokens ?? outputTokens;
+      }
+    }
     trackModelUsage(req, inputTokens, outputTokens);
-    console.info(JSON.stringify({ level: "info", scope: "chat.stream.completed", requestId: res.locals.requestId, elapsedMs: Date.now() - streamStartedAt, firstTokenReceived: firstTokenLogged, inputTokens, outputTokens }));
+    console.info(JSON.stringify({ level: "info", scope: "chat.stream.completed", requestId: res.locals.requestId, elapsedMs: Date.now() - streamStartedAt, firstTokenReceived: firstTokenLogged, fallbackUsed: !firstTokenLogged && Boolean(streamedText.trim()), inputTokens, outputTokens }));
     if (!res.destroyed) { res.write(`data: ${JSON.stringify({ done: true, model })}\n\n`); res.end(); }
   } catch (error) {
     const retryAfterSeconds = activateProviderRateLimit(error);
