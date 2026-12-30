@@ -21,7 +21,7 @@ test("extracts UTF-8 TXT attachments into the user message", async () => {
   assert.equal(result.length, 1);
   assert.match(result[0].content, /Проанализируй документ/);
   assert.match(result[0].content, /Первая строка\nВторая строка/);
-  assert.match(result[0].content, /Содержимое документа: notes.txt/);
+  assert.match(result[0].content, /Содержимое файла: notes.txt/);
   assert.equal(result[0].files, undefined);
   assert.equal(messages[0].files?.length, 1, "does not mutate the input");
 });
