@@ -112,3 +112,36 @@ test("does not rewrite standalone search questions", () => {
     "Сколько стоит Ryzen 9 9950X?"
   );
 });
+
+test("finds price and release-date sources while filtering unrelated pages", async () => {
+  const priceResults = await searchWeb("RTX 5090 цена в Нидерландах", async () => new Response(
+    `<rss>
+      <item><title>RTX 5090 prices in the Netherlands</title><link>https://example.com/rtx-price</link><description>Retail cost and prices at Dutch stores.</description></item>
+      <item><title>RTX 5090 review</title><link>https://example.com/review</link><description>Performance benchmarks and gaming results.</description></item>
+      <item><title>Amsterdam weather forecast</title><link>https://example.com/weather</link><description>Rain and temperature this week.</description></item>
+    </rss>`,
+    { status: 200 }
+  ));
+  assert.equal(priceResults.length, 1);
+  assert.match(priceResults[0].title, /prices/i);
+
+  const releaseResults = await searchWeb("NVIDIA RTX 60 release date", async () => new Response(
+    `<rss>
+      <item><title>NVIDIA RTX 60 launch date and release window</title><link>https://example.com/rtx60</link><description>Report discusses the expected launch schedule.</description></item>
+      <item><title>RTX 5090 review and benchmarks</title><link>https://example.com/rtx5090</link><description>Performance of the current graphics card.</description></item>
+    </rss>`,
+    { status: 200 }
+  ));
+  assert.equal(releaseResults.length, 1);
+  assert.match(releaseResults[0].title, /RTX 60/i);
+});
+
+test("keeps numeric follow-up years attached to the previous topic", () => {
+  assert.equal(
+    buildContextualSearchQuery([
+      { role: "user", content: "Новости о выходе новых видеокарт NVIDIA" },
+      { role: "user", content: "А в 2027 году?" }
+    ]),
+    "А в 2027 году?"
+  );
+});
