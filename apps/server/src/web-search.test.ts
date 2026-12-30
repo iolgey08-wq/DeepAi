@@ -145,3 +145,24 @@ test("keeps numeric follow-up years attached to the previous topic", () => {
     "Новости о выходе новых видеокарт NVIDIA — А в 2027 году?"
   );
 });
+
+test("reports upstream HTTP errors instead of treating them as empty results", async () => {
+  await assert.rejects(
+    searchWeb("NVIDIA latest news", async () => new Response("upstream unavailable", { status: 503 })),
+    /HTTP 503/
+  );
+});
+
+test("rejects HTML challenge pages and malformed upstream payloads", async () => {
+  await assert.rejects(
+    searchWeb("NVIDIA latest news", async () => new Response("<html><title>Access denied</title></html>", { status: 200 })),
+    /invalid RSS\/XML response/
+  );
+});
+
+test("rejects oversized upstream responses", async () => {
+  await assert.rejects(
+    searchWeb("NVIDIA latest news", async () => new Response("x".repeat(1_000_001), { status: 200 })),
+    /response is too large/
+  );
+});
