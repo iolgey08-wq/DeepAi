@@ -97,7 +97,7 @@ function isSupportedFile(filename: string, mime: string) {
   if (extension === "pdf") return mime === "application/pdf";
   if (extension === "zip") return ["application/zip", "application/x-zip-compressed"].includes(mime);
   if (OFFICE_FILE_MIMES[extension]) return mime === OFFICE_FILE_MIMES[extension];
-  if (extension === "json") return ["application/json", "text/json", "text/plain"].includes(mime);
+  if (extension === "json" || extension === "ipynb") return ["application/json", "text/json", "text/plain"].includes(mime);
   if (extension === "csv") return ["text/csv", "application/csv", "text/plain", "application/vnd.ms-excel"].includes(mime);
   if (extension === "tsv") return ["text/tab-separated-values", "text/plain"].includes(mime);
   if (extension === "xml") return ["application/xml", "text/xml", "text/plain"].includes(mime);
