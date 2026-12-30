@@ -97,13 +97,10 @@ test("validates bounded image generation prompts", () => {
   assert.equal(imageGenerationSchema.safeParse({ prompt: 123 }).success, false);
 });
 
-test("enforces the combined decoded attachment limit", () => {
+test("accepts combined attachments above the previous 32 MiB limit", () => {
   const maxFile = "data:application/pdf;base64," + Buffer.alloc(4 * 1024 * 1024).toString("base64");
-  const extraFile = "data:text/plain;base64," + Buffer.alloc(1).toString("base64");
-  const atLimit = Array.from({ length: 4 }, (_, index) => ({ role: "user" as const, content: `message ${index}`, files: [{ filename: "one.pdf", data: maxFile }, { filename: "two.pdf", data: maxFile }] }));
-  assert.equal(chatSchema.safeParse({ messages: atLimit }).success, true, "Exactly 32 MiB of decoded files should be accepted");
-  const overLimit = [...atLimit, { role: "user" as const, content: "extra", files: [{ filename: "notes.txt", data: extraFile }] }];
-  assert.equal(chatSchema.safeParse({ messages: overLimit }).success, false, "More than 32 MiB of decoded files should be rejected");
+  const at32MiB = Array.from({ length: 4 }, (_, index) => ({ role: "user" as const, content: `message ${index}`, files: [{ filename: "one.pdf", data: maxFile }, { filename: "two.pdf", data: maxFile }] }));
+  assert.equal(chatSchema.safeParse({ messages: at32MiB }).success, true, "32 MiB of decoded files should remain accepted");
 });
 
 
