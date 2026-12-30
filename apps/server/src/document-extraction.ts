@@ -184,8 +184,15 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
   const get = (name: string) => entries.get(name) ?? "";
   let result = "";
   if (extension === "docx") {
-    const parts = ["word/document.xml", ...[...entries.keys()].filter((name) => /^word\/(?:header|footer)\d+\.xml$/u.test(name)).sort()];
-    result = parts.map((name) => xmlText(get(name))).filter(Boolean).join("\n\n");
+    const parts = [
+      ["Основной текст", "word/document.xml"],
+      ...[...entries.keys()].filter((name) => /^word\/(?:header|footer)\d+\.xml$/u.test(name)).sort().map((name) => [name.includes("header") ? "Колонтитул" : "Нижний колонтитул", name] as const),
+      ...["word/footnotes.xml", "word/endnotes.xml", "word/comments.xml"].filter((name) => entries.has(name)).map((name) => [name.includes("footnotes") ? "Сноски" : name.includes("endnotes") ? "Концевые сноски" : "Комментарии", name] as const)
+    ];
+    result = parts.map(([label, name]) => {
+      const text = xmlText(get(name));
+      return text ? label + ":\\n" + text : "";
+    }).filter(Boolean).join("\\n\\n");
   }
   else if (extension === "odt") result = xmlText(get("content.xml"));
   else if (extension === "pptx") {
@@ -193,6 +200,12 @@ function extractOfficeArchive(extension: string, dataUrl: string) {
       .filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/u.test(name))
       .sort(([a], [b]) => Number(a.match(/slide(\d+)/u)?.[1]) - Number(b.match(/slide(\d+)/u)?.[1]))
       .map(([, xml], index) => `Слайд ${index + 1}\n${xmlText(xml)}`).join("\n\n");
+    const notes = [...entries.entries()]
+      .filter(([name]) => /^ppt\/notesSlides\/notesSlide\d+\.xml$/u.test(name))
+      .sort(([a], [b]) => Number(a.match(/notesSlide(\d+)/u)?.[1]) - Number(b.match(/notesSlide(\d+)/u)?.[1]))
+      .map(([, xml], index) => `Заметки к слайду ${index + 1}: ${xmlText(xml)}`)
+      .filter((value) => !value.endsWith(": "));
+    if (notes.length) result += "\n\n" + notes.join("\n\n");
   } else if (extension === "odp") {
     result = xmlText(get("content.xml"));
   } else if (extension === "xlsx" || extension === "ods") {
