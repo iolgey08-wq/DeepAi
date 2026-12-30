@@ -95,7 +95,7 @@ test("returns a safe error for a malformed PDF", async () => {
 
 
 function textFile(filename: string, value: string, mime = "text/plain") {
-  return { filename, data: \`data:\${mime};base64,\${Buffer.from(value, "utf8").toString("base64")}\` };
+  return { filename, data: "data:" + mime + ";base64," + Buffer.from(value, "utf8").toString("base64") };
 }
 
 test("extracts JSON, CSV, Markdown, HTML and RTF text attachments", async () => {
@@ -120,7 +120,7 @@ test("extracts basic RTF formatting commands into readable text", async () => {
   const result = await extractDocumentAttachments([{
     role: "user",
     content: "",
-    files: [textFile("note.rtf", String.raw\`{\\rtf1\\ansi Hello\\par World}\`, "application/rtf")]
+    files: [textFile("note.rtf", "{\\\\rtf1\\\\ansi Hello\\\\par World}", "application/rtf")]
   }]);
   assert.match(result[0].content, /Hello/);
   assert.match(result[0].content, /World/);
