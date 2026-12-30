@@ -255,7 +255,7 @@ export async function searchWeb(query: string, fetcher: typeof fetch = fetch): P
     const diverseResults: WebSearchResult[] = [];
     const seenHosts = new Set<string>();
     for (const result of rankedResults) {
-      const host = new URL(result.url).hostname.toLowerCase().replace(/^www\\./, "");
+      const host = new URL(result.url).hostname.toLowerCase().replace(/^www\./, "");
       if (seenHosts.has(host)) continue;
       seenHosts.add(host);
       diverseResults.push(result);
