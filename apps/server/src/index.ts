@@ -1070,7 +1070,14 @@ app.post("/api/chat", chatRateLimiter, trackRequestUsage, limitConcurrentGenerat
   try { preparedMessages = await extractDocumentAttachments(parsed.data.messages); }
   catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Не удалось прочитать документ." }); }
   if (parsed.data.messages.some((message) => message.video) && process.env.DEEPAI_ENABLE_VIDEO_UNDERSTANDING !== "true") return res.status(403).json({ error: "Анализ видео отключён на сервере" });
-  let webContext = "";\n  if (parsed.data.webSearch) {\n    const query = [...preparedMessages].reverse().find((message) => message.role === "user")?.content ?? "";\n    try { webContext = formatWebSearchContext(await searchWeb(query)); }\n    catch (error) { logRequestError("web-search", error, res.locals.requestId, "warn"); webContext = formatWebSearchContext([]); }\n  }\n  const systemInstructions = getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (webContext ? "\\n\\n" + webContext : "");\n  const fittedContext = fitConversationToInputBudget(preparedMessages, providerInputTokenLimit, systemInstructions);
+  let webContext = "";
+  if (parsed.data.webSearch) {
+    const query = [...preparedMessages].reverse().find((message) => message.role === "user")?.content ?? "";
+    try { webContext = formatWebSearchContext(await searchWeb(query)); }
+    catch (error) { logRequestError("web-search", error, res.locals.requestId, "warn"); webContext = formatWebSearchContext([]); }
+  }
+  const systemInstructions = getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (webContext ? "\n\n" + webContext : "");
+  const fittedContext = fitConversationToInputBudget(preparedMessages, providerInputTokenLimit, systemInstructions);
   if (!fittedContext) return res.status(413).json({ error: `Последнее сообщение превышает лимит контекста в ${limits.inputTokens.toLocaleString("ru-RU")} оценённых токенов.` });
   const requestMessages = fittedContext.messages;
   const usage = getUsage(req);
@@ -1119,7 +1126,14 @@ app.post("/api/chat/stream", chatRateLimiter, trackRequestUsage, limitConcurrent
   try { preparedStreamMessages = await extractDocumentAttachments(parsed.data.messages); }
   catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Не удалось прочитать документ." }); }
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.prepared", requestId: res.locals.requestId, elapsedMs: Date.now() - requestStartedAt, messageCount: preparedStreamMessages.length, attachmentCount: parsed.data.messages.reduce((total, message) => total + (message.files?.length ?? 0), 0) }));
-  let webContext = "";\n  if (parsed.data.webSearch) {\n    const query = [...preparedStreamMessages].reverse().find((message) => message.role === "user")?.content ?? "";\n    try { webContext = formatWebSearchContext(await searchWeb(query)); }\n    catch (error) { logRequestError("web-search", error, res.locals.requestId, "warn"); webContext = formatWebSearchContext([]); }\n  }\n  const systemInstructions = getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (webContext ? "\\n\\n" + webContext : "");\n  const fitted = fitConversationToInputBudget(preparedStreamMessages, providerInputTokenLimit, systemInstructions);
+  let webContext = "";
+  if (parsed.data.webSearch) {
+    const query = [...preparedStreamMessages].reverse().find((message) => message.role === "user")?.content ?? "";
+    try { webContext = formatWebSearchContext(await searchWeb(query)); }
+    catch (error) { logRequestError("web-search", error, res.locals.requestId, "warn"); webContext = formatWebSearchContext([]); }
+  }
+  const systemInstructions = getAssistantInstructions(process.env.DEEPAI_SYSTEM_PROMPT) + (webContext ? "\n\n" + webContext : "");
+  const fitted = fitConversationToInputBudget(preparedStreamMessages, providerInputTokenLimit, systemInstructions);
   if (!fitted) return res.status(413).json({ error: "Последнее сообщение превышает лимит контекста." });
   const estimated = fitted.estimatedTokens;
   console.info(JSON.stringify({ level: "info", scope: "chat.stream.context_ready", requestId: res.locals.requestId, elapsedMs: Date.now() - requestStartedAt, messageCount: fitted.messages.length, estimatedInputTokens: estimated, droppedMessages: fitted.droppedMessages }));
