@@ -337,3 +337,53 @@ test("preserves repeated rows in ODS spreadsheets", async () => {
   assert.equal((result[0].content.match(/Повторяемая строка/g) ?? []).length, 2);
 });
 
+
+
+test("inspects APK package structure without executing it", async () => {
+  const apk = storedZip([
+    { name: "AndroidManifest.xml", content: "binary-manifest-placeholder" },
+    { name: "classes.dex", content: "dex-placeholder" },
+    { name: "lib/arm64-v8a/libsample.so", content: "native-placeholder" },
+    { name: "assets/readme.txt", content: "asset" }
+  ]);
+  const result = await extractDocumentAttachments([{
+    role: "user",
+    content: "Что внутри APK?",
+    files: [{ filename: "sample.apk", data: "data:application/vnd.android.package-archive;base64," + apk }]
+  }]);
+  assert.match(result[0].content, /Android APK/);
+  assert.match(result[0].content, /AndroidManifest.xml: присутствует/);
+  assert.match(result[0].content, /classes.dex/);
+  assert.match(result[0].content, /libsample.so/);
+  assert.equal(result[0].files, undefined);
+});
+
+test("reads Windows EXE metadata and printable strings without executing it", async () => {
+  const exe = Buffer.alloc(512);
+  exe.write("MZ", 0, "ascii");
+  exe.writeUInt32LE(0x80, 0x3c);
+  exe.write("PE\\0\\0", 0x80, "binary");
+  exe.writeUInt16LE(0x8664, 0x84);
+  exe.writeUInt16LE(1, 0x86);
+  exe.writeUInt16LE(0xf0, 0x94);
+  exe.writeUInt16LE(0x20b, 0x98);
+  exe.writeUInt16LE(3, 0x98 + 68);
+  exe.write(".text", 0x188, "ascii");
+  exe.write("DeepAi sample executable", 0x1c0, "ascii");
+  const result = await extractDocumentAttachments([{
+    role: "user",
+    content: "Проверь EXE",
+    files: [{ filename: "sample.exe", data: "data:application/vnd.microsoft.portable-executable;base64," + exe.toString("base64") }]
+  }]);
+  assert.match(result[0].content, /Windows PE executable/);
+  assert.match(result[0].content, /x64 \(64-bit\)/);
+  assert.match(result[0].content, /DeepAi sample executable/);
+  assert.match(result[0].content, /файл не запускался/);
+});
+
+test("rejects malformed APK and EXE signatures", async () => {
+  const apk = "data:application/vnd.android.package-archive;base64," + Buffer.from("not apk").toString("base64");
+  const exe = "data:application/vnd.microsoft.portable-executable;base64," + Buffer.from("not exe").toString("base64");
+  await assert.rejects(extractDocumentAttachments([{ role: "user", content: "", files: [{ filename: "bad.apk", data: apk }] }]), /APK/);
+  await assert.rejects(extractDocumentAttachments([{ role: "user", content: "", files: [{ filename: "bad.exe", data: exe }] }]), /EXE/);
+});
