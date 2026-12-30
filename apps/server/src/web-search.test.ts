@@ -412,3 +412,31 @@ test("rejects near-match products with a different numeric model identifier", as
   ));
   assert.deepEqual(results.map((result) => result.url), ["https://example.com/s26"]);
 });
+
+
+test("includes source domains and clearly marks missing publication dates", () => {
+  const context = formatWebSearchContext([
+    { title: "Official product specifications", url: "https://www.example.org/specs", snippet: "Specification details." },
+    { title: "Independent review", url: "https://review.example.net/device", snippet: "Review details.", publishedAt: "2026-12-29T10:30:00.000Z" }
+  ]);
+  assert.match(context, /Домен источника: www?\\.example\\.org|Домен источника: example\\.org/);
+  assert.match(context, /Дата публикации: не указана/);
+  assert.match(context, /review\\.example\\.net/);
+  assert.match(context, /не полный текст статьи/);
+  assert.match(context, /не называй источник официальным или надёжным только по домену/i);
+});
+
+test("prioritizes distinct source domains before repeating a domain", async () => {
+  const results = await searchWeb("NVIDIA RTX 5080", async () => new Response(
+    `<rss>
+      <item><title>NVIDIA RTX 5080 specifications</title><link>https://www.vendor.example/specs</link><description>NVIDIA RTX 5080 graphics card specifications.</description></item>
+      <item><title>NVIDIA RTX 5080 review</title><link>https://vendor.example/review</link><description>NVIDIA RTX 5080 independent review.</description></item>
+      <item><title>NVIDIA RTX 5080 analysis</title><link>https://hardware.example/analysis</link><description>NVIDIA RTX 5080 performance analysis.</description></item>
+    </rss>`,
+    { status: 200 }
+  ));
+  assert.equal(results.length, 3);
+  assert.equal(new Set(results.map((result) => new URL(result.url).hostname.replace(/^www\\./, ""))).size, 2);
+  assert.equal(results[0].url, "https://vendor.example/specs");
+  assert.equal(results[1].url, "https://hardware.example/analysis");
+});
