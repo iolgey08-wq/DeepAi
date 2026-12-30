@@ -206,3 +206,16 @@ test("parses Atom feed entries and alternate links", () => {
   assert.match(results[0].snippet, /graphics card launch/);
 });
 
+
+test("prefers an Atom alternate link over self and enclosure links", () => {
+  const xml = `<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+    <title>GPU launch update</title>
+    <link rel="self" href="https://example.com/feed/item"/>
+    <link rel="enclosure" href="https://example.com/image.jpg"/>
+    <link rel="alternate" type="text/html" href="https://example.com/article"/>
+    <summary>New graphics card launch details.</summary>
+  </entry></feed>`;
+  const results = parseBingRss(xml);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].url, "https://example.com/article");
+});
