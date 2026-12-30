@@ -31,6 +31,10 @@ const SEARCH_SYNONYMS: Record<string, string[]> = {
   "видеокарт": ["gpu", "graphics", "graphics card"],
   "видеокарты": ["gpu", "graphics", "graphics card"],
   "видеокартой": ["gpu", "graphics", "graphics card"],
+  "видеокартах": ["gpu", "graphics", "graphics card", "nvidia", "amd"],
+  "видеокартами": ["gpu", "graphics", "graphics card", "nvidia", "amd"],
+  "видеокарту": ["gpu", "graphics", "graphics card"],
+  "видеокарте": ["gpu", "graphics", "graphics card"],
   "процессор": ["cpu", "processor"],
   "процессора": ["cpu", "processor"],
   "смартфон": ["smartphone", "phone"],
@@ -64,7 +68,13 @@ function relevantResults(query: string, results: WebSearchResult[]) {
       return { result, score: matchedGroups + titleMatches * 0.5, matchedGroups };
     })
     .filter((item) => item.matchedGroups >= minimumMatches)
-    .sort((left, right) => right.score - left.score)
+    .sort((left, right) => {
+      const relevanceDifference = right.score - left.score;
+      if (relevanceDifference !== 0) return relevanceDifference;
+      const leftDate = left.result.publishedAt ? Date.parse(left.result.publishedAt) : 0;
+      const rightDate = right.result.publishedAt ? Date.parse(right.result.publishedAt) : 0;
+      return rightDate - leftDate;
+    })
     .map((item) => item.result);
 }
 
