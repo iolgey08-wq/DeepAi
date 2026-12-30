@@ -1,8 +1,11 @@
+import { inflateRawSync } from "node:zlib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { ChatMessage } from "./request-validation.js";
 
 const MAX_PDF_PAGES = 100;
 const MAX_EXTRACTED_CHARS = 120_000;
+const MAX_ARCHIVE_ENTRIES = 40;
+const MAX_ARCHIVE_ENTRY_BYTES = 2 * 1024 * 1024;
 
 function decodeText(dataUrl: string) {
   const encoded = dataUrl.slice(dataUrl.indexOf(",") + 1);
@@ -10,8 +13,55 @@ function decodeText(dataUrl: string) {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
   } catch {
-    throw new Error("TXT-файл должен быть сохранён в кодировке UTF-8.");
+    throw new Error("Текстовый файл должен быть сохранён в кодировке UTF-8.");
   }
+}
+
+function decodeXml(value: string) {
+  return value
+    .replace(/&#x([\da-f]+);/giu, (_match, code: string) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .replace(/&#(\d+);/gu, (_match, code: string) => String.fromCodePoint(Number.parseInt(code, 10)))
+    .replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"')
+    .replace(/&apos;/gu, "'").replace(/&amp;/gu, "&");
+}
+
+function xmlText(xml: string) {
+  return decodeXml(xml
+    .replace(/<!--[\s\S]*?-->/gu, " ")
+    .replace(/<w:tab\b[^>]*\/?\s*>/giu, "\t")
+    .replace(/<w:br\b[^>]*\/?\s*>/giu, "\n")
+    .replace(/<\/w:p\s*>/giu, "\n")
+    .replace(/<\/a:p\s*>/giu, "\n")
+    .replace(/<\/text:p\s*>/giu, "\n")
+    .replace(/<\/table:table-row\s*>/giu, "\n")
+    .replace(/<[^>]+>/gu, " ")
+    .replace(/[ \t]+/gu, " ")
+    .replace(/ *\n */gu, "\n")
+    .trim());
+}
+
+function extractRtf(value: string) {
+  return value
+    .replace(/\\'[\da-f]{2}/giu, (match) => String.fromCharCode(Number.parseInt(match.slice(2), 16)))
+    .replace(/\\u(-?\d+)\??/gu, (_match, code: string) => String.fromCharCode(Number(code) < 0 ? Number(code) + 65536 : Number(code)))
+    .replace(/\\(par|line)\b ?/giu, "\n")
+    .replace(/\\tab\b ?/giu, "\t")
+    .replace(/\\[a-z]+-?\d* ?/giu, "")
+    .replace(/[{}]/gu, "")
+    .replace(/\\([\\{}])/gu, "$1")
+    .replace(/\n{3,}/gu, "\n\n")
+    .trim();
+}
+
+function extractHtml(value: string) {
+  return decodeXml(value
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/giu, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/giu, " ")
+    .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/giu, "\n")
+    .replace(/<[^>]+>/gu, " "))
+    .replace(/[ \t]+/gu, " ")
+    .replace(/\n{3,}/gu, "\n\n")
+    .trim();
 }
 
 async function extractPdf(dataUrl: string) {
@@ -26,7 +76,7 @@ async function extractPdf(dataUrl: string) {
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      const pageText = content.items.map((item) => "str" in item ? item.str : "").join(" ").replace(/\s+/g, " ").trim();
+      const pageText = content.items.map((item) => "str" in item ? item.str : "").join(" ").replace(/\s+/gu, " ").trim();
       if (pageText) pages.push(pageText);
       total += pageText.length;
       if (total > MAX_EXTRACTED_CHARS) throw new Error("В PDF слишком много текста для одного запроса.");
@@ -35,13 +85,114 @@ async function extractPdf(dataUrl: string) {
     if (!result.trim()) throw new Error("В PDF не найден текст. Возможно, это скан без текстового слоя.");
     return result;
   } catch (error) {
-    if (error instanceof Error && /^(PDF содержит слишком много страниц|В PDF слишком много текста|В PDF не найден текст)/.test(error.message)) {
-      throw error;
-    }
+    if (error instanceof Error && /^(PDF содержит слишком много страниц|В PDF слишком много текста|В PDF не найден текст)/.test(error.message)) throw error;
     throw new Error("Не удалось прочитать PDF. Проверьте, что файл не повреждён и не защищён паролем.");
   } finally {
     await task.destroy().catch(() => undefined);
   }
+}
+
+function unzipTextEntries(dataUrl: string) {
+  const bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+  const minEnd = Math.max(0, bytes.length - 65_557);
+  const endSignature = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
+  const end = bytes.lastIndexOf(endSignature);
+  if (end < minEnd || end + 22 > bytes.length) throw new Error("Архив ZIP повреждён или имеет неподдерживаемый формат.");
+  const entryCount = bytes.readUInt16LE(end + 10);
+  const centralOffset = bytes.readUInt32LE(end + 16);
+  if (entryCount > MAX_ARCHIVE_ENTRIES) throw new Error(`В архиве слишком много файлов (максимум ${MAX_ARCHIVE_ENTRIES}).`);
+  const entries = new Map<string, string>();
+  let cursor = centralOffset;
+  let total = 0;
+  for (let index = 0; index < entryCount; index += 1) {
+    if (cursor + 46 > bytes.length || bytes.readUInt32LE(cursor) !== 0x02014b50) throw new Error("Центральный каталог ZIP повреждён.");
+    const method = bytes.readUInt16LE(cursor + 10);
+    const compressedSize = bytes.readUInt32LE(cursor + 20);
+    const uncompressedSize = bytes.readUInt32LE(cursor + 24);
+    const nameLength = bytes.readUInt16LE(cursor + 28);
+    const extraLength = bytes.readUInt16LE(cursor + 30);
+    const commentLength = bytes.readUInt16LE(cursor + 32);
+    const localOffset = bytes.readUInt32LE(cursor + 42);
+    const name = bytes.subarray(cursor + 46, cursor + 46 + nameLength).toString("utf8");
+    cursor += 46 + nameLength + extraLength + commentLength;
+    if (!name || name.endsWith("/") || name.startsWith("/") || name.split("/").includes("..")) continue;
+    if (uncompressedSize > MAX_ARCHIVE_ENTRY_BYTES) throw new Error("Один из файлов архива превышает лимит распаковки.");
+    total += uncompressedSize;
+    if (total > MAX_EXTRACTED_CHARS * 4) throw new Error("Распакованный архив превышает безопасный лимит.");
+    if (localOffset + 30 > bytes.length || bytes.readUInt32LE(localOffset) !== 0x04034b50) throw new Error("Локальная запись ZIP повреждена.");
+    const localNameLength = bytes.readUInt16LE(localOffset + 26);
+    const localExtraLength = bytes.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+    const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
+    let output: Buffer;
+    if (method === 0) output = Buffer.from(compressed);
+    else if (method === 8) output = inflateRawSync(compressed, { maxOutputLength: MAX_ARCHIVE_ENTRY_BYTES });
+    else continue;
+    if (output.length !== uncompressedSize) throw new Error("Размер распакованного файла не совпадает с ZIP-записью.");
+    if (/\.(?:xml|rels|txt|csv|tsv|md|json|ya?ml|html?|css|js|ts|tsx?|jsx|py|java|c|h|cpp|hpp|go|rs|sql|sh|toml|ini)$/iu.test(name)) {
+      entries.set(name, output.toString("utf8"));
+    }
+  }
+  return entries;
+}
+
+function extractOfficeArchive(extension: string, dataUrl: string) {
+  const entries = unzipTextEntries(dataUrl);
+  const get = (name: string) => entries.get(name) ?? "";
+  let result = "";
+  if (extension === "docx") result = xmlText(get("word/document.xml"));
+  else if (extension === "odt") result = xmlText(get("content.xml"));
+  else if (extension === "pptx") {
+    result = [...entries.entries()]
+      .filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/u.test(name))
+      .sort(([a], [b]) => Number(a.match(/slide(\d+)/u)?.[1]) - Number(b.match(/slide(\d+)/u)?.[1]))
+      .map(([, xml], index) => `Слайд ${index + 1}\n${xmlText(xml)}`).join("\n\n");
+  } else if (extension === "odp") {
+    result = xmlText(get("content.xml"));
+  } else if (extension === "xlsx" || extension === "ods") {
+    const shared = extension === "xlsx"
+      ? [...get("xl/sharedStrings.xml").matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/giu)].map((match) => xmlText(match[1]))
+      : [];
+    const sheets = [...entries.entries()]
+      .filter(([name]) => extension === "xlsx" ? /^xl\/worksheets\/sheet\d+\.xml$/u.test(name) : /content\.xml$/u.test(name))
+      .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+    result = sheets.map(([name, xml], index) => {
+      if (extension === "ods") return xmlText(xml);
+      const rows = [...xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/giu)].map((row) =>
+        [...row[1].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/giu)].map((cell) => {
+          const type = /\bt="([^"]+)"/u.exec(cell[1])?.[1];
+          const value = /<v\b[^>]*>([\s\S]*?)<\/v>/iu.exec(cell[2])?.[1];
+          const inline = /<is\b[^>]*>([\s\S]*?)<\/is>/iu.exec(cell[2])?.[1];
+          const raw = inline ? xmlText(inline) : value ? decodeXml(value) : "";
+          return type === "s" ? shared[Number(raw)] ?? raw : raw;
+        }).join(" | ")
+      );
+      return `Лист ${index + 1} (${name})\n${rows.join("\n")}`;
+    }).join("\n\n");
+  }
+  if (!result.trim()) throw new Error(`В файле ${extension.toUpperCase()} не найден доступный текст.`);
+  return result;
+}
+
+function extractZip(dataUrl: string) {
+  const entries = unzipTextEntries(dataUrl);
+  const files = [...entries.entries()]
+    .filter(([name]) => !name.startsWith("__MACOSX/"))
+    .slice(0, 20)
+    .map(([name, value]) => `Файл: ${name}\n${value}`);
+  if (!files.length) throw new Error("В ZIP не найдено поддерживаемых текстовых файлов.");
+  return files.join("\n\n");
+}
+
+function extractTextFile(extension: string, dataUrl: string) {
+  const value = decodeText(dataUrl);
+  if (extension === "rtf") return extractRtf(value);
+  if (extension === "html" || extension === "htm") return extractHtml(value);
+  if (extension === "json") {
+    try { return JSON.stringify(JSON.parse(value), null, 2); }
+    catch { throw new Error("JSON-файл содержит синтаксическую ошибку."); }
+  }
+  return value;
 }
 
 export async function extractDocumentAttachments(messages: ChatMessage[]): Promise<ChatMessage[]> {
@@ -51,18 +202,17 @@ export async function extractDocumentAttachments(messages: ChatMessage[]): Promi
       output.push(message);
       continue;
     }
-    // Each message allows at most two attachments. Extract those files in
-    // parallel so a pair of PDFs does not pay two full parsing times in series.
-    // Keep message order stable and avoid unbounded cross-message concurrency.
     const documents = await Promise.all(message.files.map(async (file) => {
-      const extension = file.filename.split(".").pop()?.toLowerCase();
-      const extracted = extension === "txt"
-        ? decodeText(file.data)
-        : extension === "pdf"
-          ? await extractPdf(file.data)
-          : "";
+      const extension = file.filename.split(".").pop()?.toLowerCase() ?? "";
+      const extracted = extension === "pdf"
+        ? await extractPdf(file.data)
+        : ["docx", "xlsx", "pptx", "odt", "ods", "odp"].includes(extension)
+          ? extractOfficeArchive(extension, file.data)
+          : extension === "zip"
+            ? extractZip(file.data)
+            : extractTextFile(extension, file.data);
       if (!extracted.trim()) throw new Error(`В файле «${file.filename}» нет доступного текста.`);
-      return `[Содержимое документа: ${file.filename}]\n${extracted.slice(0, MAX_EXTRACTED_CHARS)}`;
+      return `[Содержимое файла: ${file.filename}]\n${extracted.slice(0, MAX_EXTRACTED_CHARS)}`;
     }));
     output.push({
       ...message,
