@@ -413,8 +413,14 @@ export async function extractDocumentAttachments(messages: ChatMessage[]): Promi
           ? extractLegacyOffice(extension, file.data)
           : extension === "pdf"
             ? await extractPdf(file.data)
-            : ["docx", "xlsx", "pptx", "odt", "ods", "odp"].includes(extension)
-              ? extractOfficeArchive(extension, file.data)
+            : ["docx", "docm", "dotx", "dotm"].includes(extension)
+              ? extractOfficeArchive("docx", file.data)
+              : ["xlsx", "xlsm", "xltx", "xltm"].includes(extension)
+                ? extractOfficeArchive("xlsx", file.data)
+                : ["pptx", "pptm", "potx", "potm", "ppsx", "ppsm"].includes(extension)
+                  ? extractOfficeArchive("pptx", file.data)
+                  : ["odt", "ods", "odp"].includes(extension)
+                    ? extractOfficeArchive(extension, file.data)
               : extension === "zip"
                 ? extractZip(file.data)
                 : extractTextFile(extension, file.data);
