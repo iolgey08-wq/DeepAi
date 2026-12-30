@@ -50,7 +50,9 @@ export const messageSchema = z.object({
       ods: "application/vnd.oasis.opendocument.spreadsheet",
       odp: "application/vnd.oasis.opendocument.presentation"
     };
-    const allowed = extension === "apk" ? ["application/vnd.android.package-archive", "application/zip", "application/octet-stream"].includes(mime)\n      : extension === "exe" ? ["application/vnd.microsoft.portable-executable", "application/x-msdownload", "application/octet-stream"].includes(mime)\n      : ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"].includes(extension) ? (extension === "png" ? mime === "image/png" : extension === "webp" ? mime === "image/webp" : extension === "bmp" ? mime === "image/bmp" : extension === "gif" ? mime === "image/gif" : extension === "tif" || extension === "tiff" ? mime === "image/tiff" : mime === "image/jpeg")
+    const allowed = extension === "apk" ? ["application/vnd.android.package-archive", "application/zip", "application/octet-stream"].includes(mime)
+      : extension === "exe" ? ["application/vnd.microsoft.portable-executable", "application/x-msdownload", "application/octet-stream"].includes(mime)
+      : ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"].includes(extension) ? (extension === "png" ? mime === "image/png" : extension === "webp" ? mime === "image/webp" : extension === "bmp" ? mime === "image/bmp" : extension === "gif" ? mime === "image/gif" : extension === "tif" || extension === "tiff" ? mime === "image/tiff" : mime === "image/jpeg")
       : extension === "pdf" ? mime === "application/pdf"
       : extension === "zip" ? ["application/zip", "application/x-zip-compressed"].includes(mime)
       : officeMime[extension] ? mime === officeMime[extension].toLowerCase()
